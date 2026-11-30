@@ -1,0 +1,147 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BTC Live Terminal</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0b1120;color:#e8eef9;font-family:Arial,sans-serif;padding:14px}
+h2{color:#43d9a3;margin:8px 0}
+.small{color:#91a1b8;font-size:12px}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.card{background:#151f32;border:1px solid #293750;border-radius:12px;padding:14px;margin:10px 0}
+.price{font-size:29px;color:#43d9a3;font-weight:bold}
+.value{font-size:19px;font-weight:bold;margin-top:7px}
+.session{border-left:4px solid #43d9a3}
+.active{color:#43d9a3}
+.warn{color:#f5c66a}
+</style>
+</head>
+<body>
+<h2>₿ BTC LIVE TERMINAL</h2>
+<div class="small">Market Data Dashboard | Delta Exchange India</div>
+
+<div class="card">
+<div class="small">BTCUSD LIVE PRICE</div>
+<div class="price" id="price">Connecting...</div>
+<div id="status" class="small">Connecting to public market data...</div>
+</div>
+
+<div class="grid">
+<div class="card">
+<div class="small">24H HIGH</div>
+<div class="value" id="high">--</div>
+</div>
+<div class="card">
+<div class="small">24H LOW</div>
+<div class="value" id="low">--</div>
+</div>
+<div class="card">
+<div class="small">VOLUME</div>
+<div class="value" id="volume">--</div>
+</div>
+<div class="card">
+<div class="small">OPEN INTEREST</div>
+<div class="value" id="oi">--</div>
+</div>
+</div>
+
+<h3>GLOBAL TRADING SESSIONS (IST)</h3>
+<div class="card session" id="asia">
+<b>ASIA SESSION</b><p>05:30 - 14:30</p>
+<span class="small">Tokyo / Asia</span>
+</div>
+<div class="card session" id="london">
+<b>LONDON SESSION</b><p>13:30 - 22:30</p>
+<span class="small">London / Europe</span>
+</div>
+<div class="card session" id="newyork">
+<b>NEW YORK SESSION</b><p>18:30 - 03:30</p>
+<span class="small">New York / USA</span>
+</div>
+
+<div class="card">
+<h3>DATA STATUS</h3>
+<div id="updated" class="small">Waiting for data...</div>
+<p class="small">Public market data only. No trading orders.</p>
+</div>
+
+<div class="card">
+<h3>UPCOMING FEATURES</h3>
+<p>• Footprint Bid × Ask</p>
+<p>• Candle Delta & CVD</p>
+<p>• Order Book & Liquidity</p>
+<p>• Volume Profile: POC / VAH / VAL</p>
+<p>• EMA 20 / 50 / 200</p>
+<p>• Session High / Low</p>
+<p>• AI Market Analysis</p>
+<span class="warn small">These modules are not connected yet.</span>
+</div>
+
+<script>
+const fmt=n=>Number(n).toLocaleString("en-US",{
+ maximumFractionDigits:2
+});
+
+async function updatePrice(){
+ try{
+  const r=await fetch(
+   "https://api.india.delta.exchange/v2/tickers/BTCUSD"
+  );
+  if(!r.ok) throw new Error("API response "+r.status);
+  const j=await r.json();
+  if(!j.success || !j.result) throw new Error("Data unavailable");
+
+  const d=j.result;
+  document.getElementById("price").textContent=
+   "$"+fmt(d.close);
+  document.getElementById("high").textContent=
+   "$"+fmt(d.high);
+  document.getElementById("low").textContent=
+   "$"+fmt(d.low);
+  document.getElementById("volume").textContent=
+   d.volume ?? "--";
+  document.getElementById("oi").textContent=
+   d.oi ?? "--";
+  document.getElementById("status").textContent=
+   "Connected • Delta Exchange";
+  document.getElementById("updated").textContent=
+   "Last updated: "+new Date().toLocaleTimeString("en-IN");
+ }catch(e){
+  document.getElementById("status").textContent=
+   "Connection error: "+e.message;
+ }
+}
+
+function sessions(){
+ const parts=new Intl.DateTimeFormat("en-GB",{
+  timeZone:"Asia/Kolkata",
+  hour:"2-digit",minute:"2-digit",
+  hourCycle:"h23"
+ }).formatToParts(new Date());
+ const h=Number(parts.find(x=>x.type==="hour").value);
+ const m=Number(parts.find(x=>x.type==="minute").value);
+ const t=h*60+m;
+
+ const ranges=[
+  ["asia",330,870],
+  ["london",810,1350],
+  ["newyork",1110,210]
+ ];
+ ranges.forEach(([id,start,end])=>{
+  const active=start<end
+   ?t>=start&&t<end
+   :t>=start||t<end;
+  document.getElementById(id).style.borderLeftColor=
+   active?"#43d9a3":"#293750";
+ });
+}
+updatePrice();
+sessions();
+setInterval(updatePrice,5000);
+setInterval(sessions,30000);
+</script>
+</body>
+</html>
