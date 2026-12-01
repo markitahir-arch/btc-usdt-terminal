@@ -1,38 +1,52 @@
-<style>
+<body>
+  <style>
   #sc{--bg:#131722;--panel:#1e222d;--line:#2a2e39;--text:#d1d4dc;--mute:#787b86;--up:#26a69a;--down:#ef5350;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;max-width:1200px;margin:12px auto;overflow:hidden;font:14px/1.4 -apple-system,"Segoe UI",Roboto,sans-serif}
-  #sc .bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--panel)}
+  #sc .bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--panel)}
   #sc .sym{font-weight:600}
   #sc .px{font-variant-numeric:tabular-nums;font-weight:600}
-  #sc .tfs{display:flex;gap:2px;margin-left:auto}
-  #sc .tfs button{background:none;border:0;color:var(--mute);padding:4px 9px;border-radius:4px;cursor:pointer;font:inherit}
-  #sc .tfs button:hover{background:var(--line);color:var(--text)}
-  #sc .tfs button.on{color:#2962ff;background:rgba(41,98,255,.15)}
-  #sc .live{font-size:12px;color:var(--mute)}
+  #sc .cd{font-size:12.5px;color:var(--mute);font-variant-numeric:tabular-nums}
+  #sc .cd b{color:var(--text)}
+  #sc .live{font-size:12px;color:var(--mute);margin-left:auto}
   #sc .live i{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--mute);margin-right:5px}
   #sc .live.ok i{background:var(--up)}
   #sc .live.err{color:var(--down)}
+  #sc .tfs{display:flex;gap:2px;flex-basis:100%;overflow-x:auto}
+  #sc .tfs button{background:none;border:0;color:var(--mute);padding:4px 10px;border-radius:4px;cursor:pointer;font:inherit;flex:none}
+  #sc .tfs button:hover{background:var(--line);color:var(--text)}
+  #sc .tfs button.on{color:#2962ff;background:rgba(41,98,255,.15)}
+  #sc .wrap{position:relative}
   #sc #sc-chart{height:min(62vh,520px)}
+  #sc .leg{position:absolute;top:6px;left:8px;z-index:5;pointer-events:none;font-size:12px;font-variant-numeric:tabular-nums;color:var(--mute);display:flex;flex-wrap:wrap;gap:2px 10px;max-width:92%}
+  #sc .leg b{font-weight:500}
   #sc .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));border-top:1px solid var(--line)}
   #sc .st{padding:10px 12px;border-right:1px solid var(--line);border-left:3px solid var(--c)}
   #sc .st b{display:flex;justify-content:space-between}
   #sc .st .tag{font-size:11px;padding:1px 6px;border-radius:3px;background:var(--line);color:var(--mute)}
   #sc .st .tag.act{background:var(--c);color:#131722;font-weight:600}
   #sc .st .rng{margin-top:4px;font-size:12.5px;color:var(--mute);font-variant-numeric:tabular-nums}
+  #sc .note{padding:10px 12px;font-size:12.5px;color:var(--mute)}
 </style>
 
 <section id="sc" aria-label="BTC session break chart">
   <div class="bar">
     <span class="sym">BTCUSD</span>
     <span class="px" id="sc-px">--</span>
+    <span class="cd" id="sc-cd">Candle close --</span>
     <span class="live" id="sc-live"><i></i><span>Connecting</span></span>
     <div class="tfs" id="sc-tfs">
-      <button data-tf="1m" data-s="60">1m</button>
-      <button data-tf="5m" data-s="300" class="on">5m</button>
+      <button data-tf="1m"  data-s="60">1m</button>
+      <button data-tf="5m"  data-s="300">5m</button>
       <button data-tf="15m" data-s="900">15m</button>
-      <button data-tf="1h" data-s="3600">1h</button>
+      <button data-tf="30m" data-s="1800">30m</button>
+      <button data-tf="1h"  data-s="3600">1h</button>
+      <button data-tf="4h"  data-s="14400">4h</button>
+      <button data-tf="1d"  data-s="86400">1d</button>
     </div>
   </div>
-  <div id="sc-chart"></div>
+  <div class="wrap">
+    <div class="leg" id="sc-leg"></div>
+    <div id="sc-chart"></div>
+  </div>
   <div class="stats" id="sc-stats"></div>
 </section>
 
@@ -50,23 +64,30 @@
   ];
 
   const $ = id => document.getElementById(id);
-  const hhmm = m => String(Math.floor(m/60)%24).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+  const pad = n => String(n).padStart(2,'0');
+  const hhmm = m => pad(Math.floor(m/60)%24)+':'+pad(m%60);
   const inSess = (s,min) => s.start<s.end ? (min>=s.start && min<s.end) : (min>=s.start || min<s.end);
   const minOf  = t => Math.floor((t%86400)/60);
   const fmt    = n => Number(n).toLocaleString('en-US',{minimumFractionDigits:1,maximumFractionDigits:1});
+  const fmtV   = n => Number(n).toLocaleString('en-US',{maximumFractionDigits:0});
 
   const chart = LightweightCharts.createChart($('sc-chart'),{
     autoSize:true,
     layout:{background:{color:'#131722'},textColor:'#d1d4dc',fontSize:12},
     grid:{vertLines:{color:'#1e222d'},horzLines:{color:'#1e222d'}},
     crosshair:{mode:LightweightCharts.CrosshairMode.Normal},
-    rightPriceScale:{borderColor:'#2a2e39'},
+    rightPriceScale:{borderColor:'#2a2e39',scaleMargins:{top:0.1,bottom:0.22}},
     timeScale:{borderColor:'#2a2e39',timeVisible:true,secondsVisible:false}
   });
   const candles = chart.addCandlestickSeries({
     upColor:'#26a69a',downColor:'#ef5350',borderVisible:false,
     wickUpColor:'#26a69a',wickDownColor:'#ef5350'
   });
+  const vol = chart.addHistogramSeries({
+    priceScaleId:'vol',priceFormat:{type:'volume'},priceLineVisible:false,lastValueVisible:false
+  });
+  chart.priceScale('vol').applyOptions({visible:false,scaleMargins:{top:0.82,bottom:0}});
+
   const bands = SESSIONS.map((s,i)=>{
     const id='sess'+i;
     const ser = chart.addHistogramSeries({
@@ -76,14 +97,46 @@
     chart.priceScale(id).applyOptions({visible:false,scaleMargins:{top:0,bottom:0}});
     return ser;
   });
-  function bandPoint(s,t){
-    return inSess(s,minOf(t)) ? {time:t,value:1,color:s.color+'26'} : {time:t};
-  }
+  const bandPoint = (s,t) => inSess(s,minOf(t)) ? {time:t,value:1,color:s.color+'26'} : {time:t};
+  const volPoint  = d => ({time:d.time,value:d.volume||0,color:d.close>=d.open?'#26a69a55':'#ef535055'});
+  const toBar = c => ({time:c.time+IST,open:+c.open,high:+c.high,low:+c.low,close:+c.close,volume:+c.volume||0});
 
-  let data=[], tfSec=300, tf='5m';
+  let data=[], tf='5m', tfSec=300;
+  try{
+    const saved=localStorage.getItem('sc_tf');
+    const b=document.querySelector('#sc-tfs button[data-tf="'+saved+'"]');
+    if(b){tf=b.dataset.tf;tfSec=+b.dataset.s;}
+  }catch(e){}
+  document.querySelectorAll('#sc-tfs button').forEach(x=>x.classList.toggle('on',x.dataset.tf===tf));
 
   function setStatus(ok,msg){
     const el=$('sc-live'); el.className='live '+(ok?'ok':'err'); el.lastChild.textContent=msg;
+  }
+
+  // ---- OHLC legend (hover or last candle) ----
+  function setLeg(c){
+    if(!c){$('sc-leg').innerHTML='';return;}
+    const up=c.close>=c.open, col=up?'#26a69a':'#ef5350';
+    const chg=(c.close-c.open)/c.open*100;
+    $('sc-leg').innerHTML=
+      `<b style="color:${col}">O ${fmt(c.open)}</b><b style="color:${col}">H ${fmt(c.high)}</b>`+
+      `<b style="color:${col}">L ${fmt(c.low)}</b><b style="color:${col}">C ${fmt(c.close)}</b>`+
+      `<b style="color:${col}">${chg>=0?'+':''}${chg.toFixed(2)}%</b>`+
+      (c.volume!==undefined?`<b>Vol ${fmtV(c.volume)}</b>`:'');
+  }
+  chart.subscribeCrosshairMove(p=>{
+    const c=p.time && p.seriesData.get(candles);
+    if(c){ const d=data.find(x=>x.time===p.time); setLeg({...c,volume:d&&d.volume}); }
+    else if(data.length) setLeg(data[data.length-1]);
+  });
+
+  // ---- Candle close countdown ----
+  function countdown(){
+    const now=Math.floor(Date.now()/1000);
+    const close=(Math.floor(now/tfSec)+1)*tfSec;
+    const r=close-now;
+    const ct=new Date((close+IST)*1000).toISOString().slice(11,16);
+    $('sc-cd').innerHTML='Candle close in <b>'+pad(Math.floor(r/3600))+':'+pad(Math.floor(r%3600/60))+':'+pad(r%60)+'</b> ('+ct+' IST)';
   }
 
   async function load(){
@@ -91,15 +144,31 @@
       const end=Math.floor(Date.now()/1000), start=end-tfSec*BARS;
       const r=await fetch(`${API}/history/candles?resolution=${tf}&symbol=${SYMBOL}&start=${start}&end=${end}`);
       const j=await r.json();
-      data=(j.result||[]).map(c=>({time:c.time+IST,open:+c.open,high:+c.high,low:+c.low,close:+c.close}))
-                         .sort((a,b)=>a.time-b.time);
+      data=(j.result||[]).map(toBar).sort((a,b)=>a.time-b.time);
       if(!data.length) throw new Error('No candles returned');
       candles.setData(data);
-      SESSIONS.forEach((s,i)=>bands[i].setData(data.map(d=>bandPoint(s,d.time))));
+      vol.setData(data.map(volPoint));
+      SESSIONS.forEach((s,i)=>bands[i].setData(tfSec>=14400?[]:data.map(d=>bandPoint(s,d.time))));
       chart.timeScale().fitContent();
       render(data[data.length-1].close);
+      setLeg(data[data.length-1]);
       setStatus(true,'Live');
     }catch(e){ setStatus(false,'Could not load data: '+e.message); }
+  }
+
+  // Every 15s: re-sync last candles (fixes volume and any drift from live ticks)
+  async function resync(){
+    if(!data.length) return;
+    try{
+      const end=Math.floor(Date.now()/1000);
+      const r=await fetch(`${API}/history/candles?resolution=${tf}&symbol=${SYMBOL}&start=${end-tfSec*3}&end=${end}`);
+      const j=await r.json();
+      (j.result||[]).map(toBar).sort((a,b)=>a.time-b.time).forEach(b=>{
+        const i=data.findIndex(d=>d.time===b.time);
+        if(i>=0) data[i]=b; else if(b.time>data[data.length-1].time) data.push(b); else return;
+        candles.update(b); vol.update(volPoint(b));
+      });
+    }catch(e){}
   }
 
   async function tick(){
@@ -112,13 +181,13 @@
       const bucket=Math.floor(Date.now()/1000/tfSec)*tfSec+IST;
       let last=data[data.length-1];
       if(bucket>last.time){
-        last={time:bucket,open:p,high:p,low:p,close:p};
+        last={time:bucket,open:p,high:p,low:p,close:p,volume:0};
         data.push(last);
-        SESSIONS.forEach((s,i)=>bands[i].update(bandPoint(s,bucket)));
+        if(tfSec<14400) SESSIONS.forEach((s,i)=>bands[i].update(bandPoint(s,bucket)));
       }else{
         last.high=Math.max(last.high,p); last.low=Math.min(last.low,p); last.close=p;
       }
-      candles.update(last);
+      candles.update(last); vol.update(volPoint(last));
       render(p);
       setStatus(true,'Live');
     }catch(e){ setStatus(false,'Reconnecting'); }
@@ -127,6 +196,12 @@
   function render(price){
     const prev=data.length>1?data[data.length-2].close:price;
     const px=$('sc-px'); px.textContent=fmt(price); px.style.color=price>=prev?'#26a69a':'#ef5350';
+    document.title=fmt(price)+' | BTCUSD';
+    if(data.length) setLeg(data[data.length-1]);
+    if(tfSec>=14400){
+      $('sc-stats').innerHTML='<div class="note">Session stats are available on 1h or lower timeframes.</div>';
+      return;
+    }
     const nowMin=minOf(Math.floor(Date.now()/1000)+IST);
     $('sc-stats').innerHTML=SESSIONS.map(s=>{
       let i=data.length-1; while(i>=0 && !inSess(s,minOf(data[i].time))) i--;
@@ -147,10 +222,14 @@
   $('sc-tfs').addEventListener('click',e=>{
     const b=e.target.closest('button'); if(!b) return;
     document.querySelectorAll('#sc-tfs button').forEach(x=>x.classList.toggle('on',x===b));
-    tf=b.dataset.tf; tfSec=+b.dataset.s; load();
+    tf=b.dataset.tf; tfSec=+b.dataset.s;
+    try{localStorage.setItem('sc_tf',tf);}catch(e){}
+    countdown(); load();
   });
 
-  load();
+  countdown(); load();
   setInterval(tick,1000);
+  setInterval(countdown,1000);
+  setInterval(resync,15000);
 })();
 </script>
