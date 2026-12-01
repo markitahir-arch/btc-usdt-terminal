@@ -1,475 +1,156 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>BTC Live Terminal</title>
 <style>
-*{box-sizing:border-box}
-body{margin:0;background:#0b1120;color:#e8eef9;font-family:Arial,sans-serif;padding:14px}
-h2{color:#43d9a3;margin:8px 0}
-.small{color:#91a1b8;font-size:12px}
-.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
-.card{background:#151f32;border:1px solid #293750;border-radius:12px;padding:14px;margin:10px 0}
-.price{font-size:29px;color:#43d9a3;font-weight:bold}
-.value{font-size:19px;font-weight:bold;margin-top:7px}
-.session{border-left:4px solid #43d9a3}
-.session p{margin:6px 0}
-.hl{margin-top:6px}
-.active{color:#43d9a3}
-.warn{color:#f5c66a}
-.head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
-.head h3{margin:0}
-.tf button{background:#0b1120;color:#91a1b8;border:1px solid #293750;border-radius:8px;padding:6px 10px;font-size:13px;margin-left:3px}
-.tf button.on{color:#0b1120;background:#43d9a3;border-color:#43d9a3;font-weight:bold}
-#ohlc{font-size:12px;color:#91a1b8;margin-top:10px;min-height:16px}
-#ohlc b{font-weight:bold}
-#tv{position:relative;height:440px;margin-top:6px}
-#ov{position:absolute;left:0;top:0;pointer-events:none;z-index:3}
-.legend{display:flex;gap:14px;flex-wrap:wrap;margin-top:8px}
-.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}
+  #sc{--bg:#131722;--panel:#1e222d;--line:#2a2e39;--text:#d1d4dc;--mute:#787b86;--up:#26a69a;--down:#ef5350;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;max-width:1200px;margin:12px auto;overflow:hidden;font:14px/1.4 -apple-system,"Segoe UI",Roboto,sans-serif}
+  #sc .bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--panel)}
+  #sc .sym{font-weight:600}
+  #sc .px{font-variant-numeric:tabular-nums;font-weight:600}
+  #sc .tfs{display:flex;gap:2px;margin-left:auto}
+  #sc .tfs button{background:none;border:0;color:var(--mute);padding:4px 9px;border-radius:4px;cursor:pointer;font:inherit}
+  #sc .tfs button:hover{background:var(--line);color:var(--text)}
+  #sc .tfs button.on{color:#2962ff;background:rgba(41,98,255,.15)}
+  #sc .live{font-size:12px;color:var(--mute)}
+  #sc .live i{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--mute);margin-right:5px}
+  #sc .live.ok i{background:var(--up)}
+  #sc .live.err{color:var(--down)}
+  #sc #sc-chart{height:min(62vh,520px)}
+  #sc .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));border-top:1px solid var(--line)}
+  #sc .st{padding:10px 12px;border-right:1px solid var(--line);border-left:3px solid var(--c)}
+  #sc .st b{display:flex;justify-content:space-between}
+  #sc .st .tag{font-size:11px;padding:1px 6px;border-radius:3px;background:var(--line);color:var(--mute)}
+  #sc .st .tag.act{background:var(--c);color:#131722;font-weight:600}
+  #sc .st .rng{margin-top:4px;font-size:12.5px;color:var(--mute);font-variant-numeric:tabular-nums}
 </style>
+
+<section id="sc" aria-label="BTC session break chart">
+  <div class="bar">
+    <span class="sym">BTCUSD</span>
+    <span class="px" id="sc-px">--</span>
+    <span class="live" id="sc-live"><i></i><span>Connecting</span></span>
+    <div class="tfs" id="sc-tfs">
+      <button data-tf="1m" data-s="60">1m</button>
+      <button data-tf="5m" data-s="300" class="on">5m</button>
+      <button data-tf="15m" data-s="900">15m</button>
+      <button data-tf="1h" data-s="3600">1h</button>
+    </div>
+  </div>
+  <div id="sc-chart"></div>
+  <div class="stats" id="sc-stats"></div>
+</section>
+
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
-</head>
-<body>
-<h2>₿ BTC LIVE TERMINAL</h2>
-<div class="small">Market Data Dashboard | Delta Exchange India</div>
-
-<div class="card">
-<div class="small">BTCUSD LIVE PRICE</div>
-<div class="price" id="price">Connecting...</div>
-<div id="status" class="small">Connecting to public market data...</div>
-</div>
-
-<div class="grid">
-<div class="card">
-<div class="small">24H HIGH</div>
-<div class="value" id="high">--</div>
-</div>
-<div class="card">
-<div class="small">24H LOW</div>
-<div class="value" id="low">--</div>
-</div>
-<div class="card">
-<div class="small">VOLUME</div>
-<div class="value" id="volume">--</div>
-</div>
-<div class="card">
-<div class="small">OPEN INTEREST</div>
-<div class="value" id="oi">--</div>
-</div>
-</div>
-
-<div class="card">
-<div class="head">
-<h3>SESSION BREAK CHART</h3>
-<div class="tf" id="tf">
-<button data-r="1m">1m</button>
-<button data-r="5m">5m</button>
-<button data-r="15m" class="on">15m</button>
-<button data-r="1h">1h</button>
-<button data-r="4h">4h</button>
-</div>
-</div>
-<div class="small">Drag to pan | pinch to zoom | times in IST | dashed = session open, dotted = session close</div>
-<div id="ohlc"></div>
-<div id="tv"><canvas id="ov"></canvas></div>
-<div class="legend small">
-<span><i style="background:#f5c66a"></i>Asia</span>
-<span><i style="background:#5aa9ff"></i>London</span>
-<span><i style="background:#e879c9"></i>New York</span>
-</div>
-<div id="chartStatus" class="small" style="margin-top:6px">Loading candles...</div>
-</div>
-
-<h3>GLOBAL TRADING SESSIONS (IST)</h3>
-<div class="card session" id="asia">
-<b>ASIA SESSION</b><p>05:30 - 14:30</p>
-<span class="small">Tokyo / Asia</span>
-<div class="hl small" id="asia-hl">--</div>
-</div>
-<div class="card session" id="london">
-<b>LONDON SESSION</b><p>13:30 - 22:30</p>
-<span class="small">London / Europe</span>
-<div class="hl small" id="london-hl">--</div>
-</div>
-<div class="card session" id="newyork">
-<b>NEW YORK SESSION</b><p>18:30 - 03:30</p>
-<span class="small">New York / USA</span>
-<div class="hl small" id="newyork-hl">--</div>
-</div>
-
-<div class="card">
-<h3>DATA STATUS</h3>
-<div id="updated" class="small">Waiting for data...</div>
-<p class="small">Public market data only. No trading orders.</p>
-</div>
-
-<div class="card">
-<h3>UPCOMING FEATURES</h3>
-<p>• Footprint Bid × Ask</p>
-<p>• Candle Delta & CVD</p>
-<p>• Order Book & Liquidity</p>
-<p>• Volume Profile: POC / VAH / VAL</p>
-<p>• EMA 20 / 50 / 200</p>
-<p>• AI Market Analysis</p>
-<span class="warn small">These modules are not connected yet.</span>
-</div>
-
 <script>
-const API="https://api.india.delta.exchange/v2";
-const WS_URL="wss://public-socket.india.delta.exchange";
-const IST=19800;
-const fmt=n=>Number(n).toLocaleString("en-US",{maximumFractionDigits:2});
+(function(){
+  const API    = 'https://api.india.delta.exchange/v2';
+  const SYMBOL = 'BTCUSD';
+  const IST    = 19800;
+  const BARS   = 1000;
+  const SESSIONS = [
+    {name:'Asia',     start:330,  end:870,  color:'#ffb74d'},
+    {name:'London',   start:810,  end:1350, color:'#42a5f5'},
+    {name:'New York', start:1140, end:240,  color:'#ab47bc'}
+  ];
 
-/* ---------- Sessions (minutes from IST midnight) ---------- */
-const SESS=[
- {id:"asia",name:"ASIA",start:330,len:540,color:"#f5c66a"},
- {id:"london",name:"LONDON",start:810,len:540,color:"#5aa9ff"},
- {id:"newyork",name:"NEW YORK",start:1110,len:540,color:"#e879c9"}
-];
+  const $ = id => document.getElementById(id);
+  const hhmm = m => String(Math.floor(m/60)%24).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+  const inSess = (s,min) => s.start<s.end ? (min>=s.start && min<s.end) : (min>=s.start || min<s.end);
+  const minOf  = t => Math.floor((t%86400)/60);
+  const fmt    = n => Number(n).toLocaleString('en-US',{minimumFractionDigits:1,maximumFractionDigits:1});
 
-function istDayStart(t){return Math.floor((t+IST)/86400)*86400-IST}
-
-function instances(from,to){
- const out=[];
- for(let d=istDayStart(from)-86400;d<=istDayStart(to)+86400;d+=86400){
-  SESS.forEach(s=>{
-   const st=d+s.start*60,en=st+s.len*60;
-   if(en>from&&st<to) out.push({s,start:st,end:en});
+  const chart = LightweightCharts.createChart($('sc-chart'),{
+    autoSize:true,
+    layout:{background:{color:'#131722'},textColor:'#d1d4dc',fontSize:12},
+    grid:{vertLines:{color:'#1e222d'},horzLines:{color:'#1e222d'}},
+    crosshair:{mode:LightweightCharts.CrosshairMode.Normal},
+    rightPriceScale:{borderColor:'#2a2e39'},
+    timeScale:{borderColor:'#2a2e39',timeVisible:true,secondsVisible:false}
   });
- }
- return out;
-}
-
-function latestStats(s,now){
- const list=instances(now-2*86400,now).filter(i=>i.s===s&&i.start<=now);
- if(!list.length) return null;
- const inst=list.reduce((a,b)=>b.start>a.start?b:a);
- const to=Math.min(inst.end,now);
- let h=-Infinity,l=Infinity;
- candles.forEach(c=>{
-  if(c.t>=inst.start&&c.t<to){
-   if(c.h>h) h=c.h;
-   if(c.l<l) l=c.l;
-  }
- });
- return {inst,active:now<inst.end,h,l};
-}
-
-/* ---------- Chart setup ---------- */
-const RES={
- "1m":{sec:60,span:12*3600},
- "5m":{sec:300,span:86400},
- "15m":{sec:900,span:3*86400},
- "1h":{sec:3600,span:7*86400},
- "4h":{sec:14400,span:30*86400}
-};
-let res="15m",candles=[],reqId=0,loaded=false,ver=0,hovering=false;
-
-const tv=document.getElementById("tv");
-const ov=document.getElementById("ov");
-const octx=ov.getContext("2d");
-const ohlcEl=document.getElementById("ohlc");
-let chart=null,series=null,vol=null;
-
-if(typeof LightweightCharts==="undefined"){
- document.getElementById("chartStatus").textContent=
-  "Chart library load nahi hui. Internet check karke page refresh karo.";
-}else{
- chart=LightweightCharts.createChart(tv,{
-  autoSize:true,
-  layout:{background:{type:"solid",color:"#0b1120"},textColor:"#91a1b8",fontSize:11},
-  grid:{vertLines:{color:"#151f32"},horzLines:{color:"#151f32"}},
-  crosshair:{mode:LightweightCharts.CrosshairMode.Normal},
-  rightPriceScale:{borderColor:"#293750",scaleMargins:{top:0.17,bottom:0.18}},
-  timeScale:{borderColor:"#293750",timeVisible:true,secondsVisible:false,rightOffset:6,barSpacing:7},
-  handleScroll:{vertTouchDrag:false}
- });
- series=chart.addCandlestickSeries({
-  upColor:"#43d9a3",downColor:"#f0616d",borderVisible:false,
-  wickUpColor:"#43d9a3",wickDownColor:"#f0616d"
- });
- vol=chart.addHistogramSeries({priceFormat:{type:"volume"},priceScaleId:"vol"});
- chart.priceScale("vol").applyOptions({scaleMargins:{top:0.86,bottom:0}});
-
- chart.subscribeCrosshairMove(p=>{
-  const d=p.time?p.seriesData.get(series):null;
-  hovering=!!d;
-  if(d) showOHLC(d);
-  else showLast();
- });
-}
-
-/* Chart time = real time + IST offset, so the axis shows IST */
-const toBar=c=>({time:c.t+IST,open:c.o,high:c.h,low:c.l,close:c.c});
-const toVol=c=>({time:c.t+IST,value:c.v,color:c.c>=c.o?"#43d9a355":"#f0616d55"});
-
-function showOHLC(b){
- const col=b.close>=b.open?"#43d9a3":"#f0616d";
- ohlcEl.innerHTML=
-  'O <b style="color:'+col+'">'+fmt(b.open)+'</b>  H <b style="color:'+col+'">'+fmt(b.high)+
-  '</b>  L <b style="color:'+col+'">'+fmt(b.low)+'</b>  C <b style="color:'+col+'">'+fmt(b.close)+'</b>';
-}
-function showLast(){
- if(!hovering&&candles.length) showOHLC(toBar(candles[candles.length-1]));
-}
-
-async function loadCandles(){
- if(!chart) return;
- const my=++reqId;
- const now=Math.floor(Date.now()/1000);
- const url=API+"/history/candles?resolution="+res+"&symbol=BTCUSD&start="+(now-RES[res].span)+"&end="+now;
- try{
-  const r=await fetch(url);
-  if(!r.ok) throw new Error("API response "+r.status);
-  const j=await r.json();
-  if(!j.success||!Array.isArray(j.result)||!j.result.length) throw new Error("No candle data");
-  if(my!==reqId) return;
-  candles=j.result.map(c=>({t:+c.time,o:+c.open,h:+c.high,l:+c.low,c:+c.close,v:+c.volume||0}))
-   .sort((a,b)=>a.t-b.t);
-  if(!loaded){
-   series.setData(candles.map(toBar));
-   vol.setData(candles.map(toVol));
-   const n=candles.length;
-   chart.timeScale().setVisibleLogicalRange({from:Math.max(0,n-120),to:n+6});
-   loaded=true;
-  }else{
-   candles.slice(-3).forEach(c=>{series.update(toBar(c));vol.update(toVol(c))});
-  }
-  document.getElementById("chartStatus").textContent=
-   "Live | "+candles.length+" candles | synced "+new Date().toLocaleTimeString("en-IN");
-  ver++;
-  showLast();
-  updateSessionStats();
- }catch(e){
-  document.getElementById("chartStatus").textContent="Chart error: "+e.message;
- }
-}
-
-/* ---------- Session overlay (sessions, breaks, high/low) ---------- */
-function drawOverlay(){
- const W=tv.clientWidth,H=tv.clientHeight,dpr=window.devicePixelRatio||1;
- if(ov.width!==Math.round(W*dpr)||ov.height!==Math.round(H*dpr)){
-  ov.width=Math.round(W*dpr);ov.height=Math.round(H*dpr);
-  ov.style.width=W+"px";ov.style.height=H+"px";
- }
- octx.setTransform(dpr,0,0,dpr,0,0);
- octx.clearRect(0,0,W,H);
- const n=candles.length;
- if(!n||!chart) return;
-
- const ts=chart.timeScale();
- const pw=ts.width?ts.width():W-60;
- const ph=H-(ts.height?ts.height():26);
- const step=RES[res].sec,c0=candles[0].t;
- const now=Math.floor(Date.now()/1000);
- const X=t=>ts.logicalToCoordinate((t-c0)/step-0.5);
- const Y=p=>series.priceToCoordinate(p);
-
- octx.save();
- octx.beginPath();octx.rect(0,0,pw,ph);octx.clip();
- octx.textBaseline="middle";octx.textAlign="left";
-
- instances(c0,now+86400).forEach(i=>{
-  const li=SESS.indexOf(i.s),ly=4+li*17;
-  const xs=X(i.start),xe=X(i.end);
-  if(xs===null||xe===null) return;
-  octx.fillStyle=i.s.color+"40";
-  octx.fillRect(xs,ly,Math.max(xe-xs,1),14);
-  const vl=Math.max(xs,0),vr=Math.min(xe,pw);
-  if(vr-vl>46){
-   octx.fillStyle=i.s.color;octx.font="bold 10px Arial";
-   octx.fillText(i.s.name,vl+4,ly+7);
-  }
-  octx.lineWidth=1;
-  octx.strokeStyle=i.s.color+"99";octx.setLineDash([6,4]);
-  octx.beginPath();octx.moveTo(xs,ly);octx.lineTo(xs,ph);octx.stroke();
-  octx.strokeStyle=i.s.color+"55";octx.setLineDash([2,4]);
-  octx.beginPath();octx.moveTo(xe,ly);octx.lineTo(xe,ph);octx.stroke();
-  octx.setLineDash([]);
- });
-
- /* active session high / low with non-overlapping labels */
- const labels=[];
- SESS.forEach(s=>{
-  const st=latestStats(s,now);
-  if(!st||!st.active||!isFinite(st.h)) return;
-  const xs=Math.max(X(st.inst.start)??0,0);
-  [[st.h,"H"],[st.l,"L"]].forEach(([p,tag])=>{
-   const yy=Y(p);
-   if(yy===null) return;
-   octx.strokeStyle=s.color;octx.lineWidth=1;octx.setLineDash([]);
-   octx.beginPath();octx.moveTo(xs,yy);octx.lineTo(pw,yy);octx.stroke();
-   labels.push({y:yy-8,text:s.name+" "+tag+" "+fmt(p),color:s.color});
+  const candles = chart.addCandlestickSeries({
+    upColor:'#26a69a',downColor:'#ef5350',borderVisible:false,
+    wickUpColor:'#26a69a',wickDownColor:'#ef5350'
   });
- });
- labels.sort((a,b)=>a.y-b.y);
- for(let k=1;k<labels.length;k++){
-  if(labels[k].y-labels[k-1].y<14) labels[k].y=labels[k-1].y+14;
- }
- octx.font="10px Arial";octx.textAlign="right";
- labels.forEach(lb=>{
-  const w=octx.measureText(lb.text).width;
-  octx.fillStyle="#0b1120cc";
-  octx.fillRect(pw-w-10,lb.y-7,w+8,14);
-  octx.fillStyle=lb.color;
-  octx.fillText(lb.text,pw-6,lb.y);
- });
- octx.restore();
-}
-
-/* redraw overlay only when the chart view changes */
-let sig="";
-function loop(){
- requestAnimationFrame(loop);
- if(!chart||!candles.length) return;
- const lr=chart.timeScale().getVisibleLogicalRange();
- const s=[tv.clientWidth,tv.clientHeight,
-  lr?lr.from.toFixed(2):"",lr?lr.to.toFixed(2):"",
-  series.priceToCoordinate(0),series.priceToCoordinate(100000),
-  ver,Math.floor(Date.now()/60000)].join("|");
- if(s!==sig){sig=s;drawOverlay()}
-}
-
-/* ---------- Session cards ---------- */
-function updateSessionStats(){
- const now=Math.floor(Date.now()/1000);
- SESS.forEach(s=>{
-  const el=document.getElementById(s.id+"-hl");
-  const st=candles.length?latestStats(s,now):null;
-  if(!st||!isFinite(st.h)){el.textContent="--";return}
-  el.innerHTML=(st.active?'<span class="active">Active</span>':"Ended")+
-   " | High $"+fmt(st.h)+" | Low $"+fmt(st.l)+" | Range $"+fmt(st.h-st.l);
- });
-}
-
-function sessions(){
- const parts=new Intl.DateTimeFormat("en-GB",{
-  timeZone:"Asia/Kolkata",hour:"2-digit",minute:"2-digit",hourCycle:"h23"
- }).formatToParts(new Date());
- const h=Number(parts.find(x=>x.type==="hour").value);
- const m=Number(parts.find(x=>x.type==="minute").value);
- const t=h*60+m;
- SESS.forEach(s=>{
-  const end=(s.start+s.len)%1440;
-  const active=s.start<end?t>=s.start&&t<end:t>=s.start||t<end;
-  document.getElementById(s.id).style.borderLeftColor=active?s.color:"#293750";
- });
-}
-
-/* ---------- Live price: WebSocket (real-time) + REST fallback (1 sec) ---------- */
-let pendingPrice=null,lastWs=0,lastTrade=0,ws=null,restBusy=false;
-
-function setPrice(p){if(p>0) pendingPrice=p}
-
-function applyStats(d){
- if(d.high!=null) document.getElementById("high").textContent="$"+fmt(d.high);
- if(d.low!=null) document.getElementById("low").textContent="$"+fmt(d.low);
- if(d.volume!=null) document.getElementById("volume").textContent=fmt(d.volume);
- if(d.oi!=null) document.getElementById("oi").textContent=fmt(d.oi);
-}
-
-/* applies the latest price to the card and the newest candle (4 times a second) */
-function flushPrice(){
- if(pendingPrice===null) return;
- const p=pendingPrice;pendingPrice=null;
- document.getElementById("price").textContent="$"+fmt(p);
- document.getElementById("updated").textContent=
-  "Last updated: "+new Date().toLocaleTimeString("en-IN");
- if(chart&&loaded&&candles.length){
-  const step=RES[res].sec;
-  const bucket=Math.floor(Date.now()/1000/step)*step;
-  let c=candles[candles.length-1];
-  if(bucket>c.t){
-   c={t:bucket,o:p,h:p,l:p,c:p,v:0};
-   candles.push(c);
-   vol.update(toVol(c));
-  }else{
-   c.c=p;if(p>c.h)c.h=p;if(p<c.l)c.l=p;
+  const bands = SESSIONS.map((s,i)=>{
+    const id='sess'+i;
+    const ser = chart.addHistogramSeries({
+      priceScaleId:id,priceLineVisible:false,lastValueVisible:false,
+      autoscaleInfoProvider:()=>({priceRange:{minValue:0,maxValue:1}})
+    });
+    chart.priceScale(id).applyOptions({visible:false,scaleMargins:{top:0,bottom:0}});
+    return ser;
+  });
+  function bandPoint(s,t){
+    return inSess(s,minOf(t)) ? {time:t,value:1,color:s.color+'26'} : {time:t};
   }
-  series.update(toBar(c));
-  ver++;
-  showLast();
- }
-}
 
-function connectWS(){
- let sock;
- try{sock=new WebSocket(WS_URL)}catch(e){setTimeout(connectWS,3000);return}
- ws=sock;
- sock.onopen=()=>{
-  sock.send(JSON.stringify({type:"subscribe",payload:{channels:[
-   {name:"v2/ticker",symbols:["BTCUSD"]},
-   {name:"all_trades",symbols:["BTCUSD"]}
-  ]}}));
- };
- sock.onmessage=ev=>{
-  let m;
-  try{m=JSON.parse(ev.data)}catch(e){return}
-  lastWs=Date.now();
-  if(m.type==="all_trades"&&m.price!=null){
-   lastTrade=Date.now();
-   setPrice(+m.price);
-  }else if(m.type==="v2/ticker"&&m.symbol==="BTCUSD"){
-   applyStats(m);
-   if(Date.now()-lastTrade>3000) setPrice(+m.close);
+  let data=[], tfSec=300, tf='5m';
+
+  function setStatus(ok,msg){
+    const el=$('sc-live'); el.className='live '+(ok?'ok':'err'); el.lastChild.textContent=msg;
   }
- };
- sock.onerror=()=>{try{sock.close()}catch(e){}};
- sock.onclose=()=>setTimeout(connectWS,2000);
-}
 
-async function updatePrice(){
- if(restBusy) return;
- restBusy=true;
- try{
-  const r=await fetch(API+"/tickers/BTCUSD");
-  if(!r.ok) throw new Error("API response "+r.status);
-  const j=await r.json();
-  if(!j.success||!j.result) throw new Error("Data unavailable");
-  applyStats(j.result);
-  setPrice(+j.result.close);
-  if(Date.now()-lastWs>5000){
-   document.getElementById("status").textContent="Connected • Delta Exchange (REST, 1 sec)";
+  async function load(){
+    try{
+      const end=Math.floor(Date.now()/1000), start=end-tfSec*BARS;
+      const r=await fetch(`${API}/history/candles?resolution=${tf}&symbol=${SYMBOL}&start=${start}&end=${end}`);
+      const j=await r.json();
+      data=(j.result||[]).map(c=>({time:c.time+IST,open:+c.open,high:+c.high,low:+c.low,close:+c.close}))
+                         .sort((a,b)=>a.time-b.time);
+      if(!data.length) throw new Error('No candles returned');
+      candles.setData(data);
+      SESSIONS.forEach((s,i)=>bands[i].setData(data.map(d=>bandPoint(s,d.time))));
+      chart.timeScale().fitContent();
+      render(data[data.length-1].close);
+      setStatus(true,'Live');
+    }catch(e){ setStatus(false,'Could not load data: '+e.message); }
   }
- }catch(e){
-  if(Date.now()-lastWs>5000){
-   document.getElementById("status").textContent="Connection error: "+e.message;
+
+  async function tick(){
+    if(!data.length) return;
+    try{
+      const r=await fetch(`${API}/tickers/${SYMBOL}`);
+      const j=await r.json();
+      const p=+(j.result.mark_price ?? j.result.close);
+      if(!isFinite(p)) return;
+      const bucket=Math.floor(Date.now()/1000/tfSec)*tfSec+IST;
+      let last=data[data.length-1];
+      if(bucket>last.time){
+        last={time:bucket,open:p,high:p,low:p,close:p};
+        data.push(last);
+        SESSIONS.forEach((s,i)=>bands[i].update(bandPoint(s,bucket)));
+      }else{
+        last.high=Math.max(last.high,p); last.low=Math.min(last.low,p); last.close=p;
+      }
+      candles.update(last);
+      render(p);
+      setStatus(true,'Live');
+    }catch(e){ setStatus(false,'Reconnecting'); }
   }
- }
- restBusy=false;
-}
 
-function statusTick(){
- if(Date.now()-lastWs<5000){
-  document.getElementById("status").textContent="Connected • Delta Exchange (WebSocket, real-time)";
- }
-}
+  function render(price){
+    const prev=data.length>1?data[data.length-2].close:price;
+    const px=$('sc-px'); px.textContent=fmt(price); px.style.color=price>=prev?'#26a69a':'#ef5350';
+    const nowMin=minOf(Math.floor(Date.now()/1000)+IST);
+    $('sc-stats').innerHTML=SESSIONS.map(s=>{
+      let i=data.length-1; while(i>=0 && !inSess(s,minOf(data[i].time))) i--;
+      let hi=null,lo=null;
+      for(;i>=0 && inSess(s,minOf(data[i].time));i--){
+        hi=hi===null?data[i].high:Math.max(hi,data[i].high);
+        lo=lo===null?data[i].low:Math.min(lo,data[i].low);
+      }
+      const act=inSess(s,nowMin);
+      return `<div class="st" style="--c:${s.color}">
+        <b>${s.name}<span class="tag ${act?'act':''}">${act?'Open now':'Closed'}</span></b>
+        <div class="rng">${hhmm(s.start)} - ${hhmm(s.end)} IST</div>
+        <div class="rng">${hi===null?'No data':`High ${fmt(hi)} | Low ${fmt(lo)} | Range ${fmt(hi-lo)}`}</div>
+      </div>`;
+    }).join('');
+  }
 
-document.getElementById("tf").addEventListener("click",e=>{
- const b=e.target.closest("button");
- if(!b||b.dataset.r===res) return;
- res=b.dataset.r;
- loaded=false;candles=[];sig="";
- document.querySelectorAll("#tf button").forEach(x=>x.classList.toggle("on",x===b));
- document.getElementById("chartStatus").textContent="Loading candles...";
- loadCandles();
-});
+  $('sc-tfs').addEventListener('click',e=>{
+    const b=e.target.closest('button'); if(!b) return;
+    document.querySelectorAll('#sc-tfs button').forEach(x=>x.classList.toggle('on',x===b));
+    tf=b.dataset.tf; tfSec=+b.dataset.s; load();
+  });
 
-updatePrice();
-connectWS();
-sessions();
-loadCandles();
-loop();
-setInterval(flushPrice,250);
-setInterval(()=>{if(Date.now()-lastWs>5000) updatePrice()},1000);
-setInterval(()=>{
- if(ws&&ws.readyState===1&&Date.now()-lastWs>20000) ws.close();
-},5000);
-setInterval(statusTick,1000);
-setInterval(loadCandles,10000);
-setInterval(sessions,30000);
+  load();
+  setInterval(tick,1000);
+})();
 </script>
-</body>
-</html>
