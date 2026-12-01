@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -15,8 +14,18 @@ h2{color:#43d9a3;margin:8px 0}
 .price{font-size:29px;color:#43d9a3;font-weight:bold}
 .value{font-size:19px;font-weight:bold;margin-top:7px}
 .session{border-left:4px solid #43d9a3}
+.session p{margin:6px 0}
+.hl{margin-top:6px}
 .active{color:#43d9a3}
 .warn{color:#f5c66a}
+.head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.head h3{margin:0}
+.tf button{background:#0b1120;color:#91a1b8;border:1px solid #293750;border-radius:8px;padding:6px 12px;font-size:13px;margin-left:4px}
+.tf button.on{color:#0b1120;background:#43d9a3;border-color:#43d9a3;font-weight:bold}
+#chartWrap{margin-top:10px;width:100%}
+canvas{display:block;width:100%}
+.legend{display:flex;gap:14px;flex-wrap:wrap;margin-top:8px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}
 </style>
 </head>
 <body>
@@ -48,18 +57,40 @@ h2{color:#43d9a3;margin:8px 0}
 </div>
 </div>
 
+<div class="card">
+<div class="head">
+<h3>SESSION BREAK CHART</h3>
+<div class="tf" id="tf">
+<button data-r="5m">5m</button>
+<button data-r="15m" class="on">15m</button>
+<button data-r="1h">1h</button>
+</div>
+</div>
+<div class="small">BTCUSD candles | times in IST | dashed lines = session open, dotted = session close</div>
+<div id="chartWrap"><canvas id="chart"></canvas></div>
+<div class="legend small">
+<span><i style="background:#f5c66a"></i>Asia</span>
+<span><i style="background:#5aa9ff"></i>London</span>
+<span><i style="background:#e879c9"></i>New York</span>
+</div>
+<div id="chartStatus" class="small" style="margin-top:6px">Loading candles...</div>
+</div>
+
 <h3>GLOBAL TRADING SESSIONS (IST)</h3>
 <div class="card session" id="asia">
 <b>ASIA SESSION</b><p>05:30 - 14:30</p>
 <span class="small">Tokyo / Asia</span>
+<div class="hl small" id="asia-hl">--</div>
 </div>
 <div class="card session" id="london">
 <b>LONDON SESSION</b><p>13:30 - 22:30</p>
 <span class="small">London / Europe</span>
+<div class="hl small" id="london-hl">--</div>
 </div>
 <div class="card session" id="newyork">
 <b>NEW YORK SESSION</b><p>18:30 - 03:30</p>
 <span class="small">New York / USA</span>
+<div class="hl small" id="newyork-hl">--</div>
 </div>
 
 <div class="card">
@@ -75,72 +106,263 @@ h2{color:#43d9a3;margin:8px 0}
 <p>• Order Book & Liquidity</p>
 <p>• Volume Profile: POC / VAH / VAL</p>
 <p>• EMA 20 / 50 / 200</p>
-<p>• Session High / Low</p>
 <p>• AI Market Analysis</p>
 <span class="warn small">These modules are not connected yet.</span>
 </div>
 
 <script>
-const fmt=n=>Number(n).toLocaleString("en-US",{
- maximumFractionDigits:2
-});
+const API="https://api.india.delta.exchange/v2";
+const IST=19800;
+const fmt=n=>Number(n).toLocaleString("en-US",{maximumFractionDigits:2});
+const pad=n=>String(n).padStart(2,"0");
 
-async function updatePrice(){
+/* ---------- Sessions (minutes from IST midnight) ---------- */
+const SESS=[
+ {id:"asia",name:"ASIA",start:330,len:540,color:"#f5c66a"},
+ {id:"london",name:"LONDON",start:810,len:540,color:"#5aa9ff"},
+ {id:"newyork",name:"NEW YORK",start:1110,len:540,color:"#e879c9"}
+];
+
+function istDayStart(t){return Math.floor((t+IST)/86400)*86400-IST}
+
+function instances(from,to){
+ const out=[];
+ for(let d=istDayStart(from)-86400;d<=istDayStart(to)+86400;d+=86400){
+  SESS.forEach(s=>{
+   const st=d+s.start*60,en=st+s.len*60;
+   if(en>from&&st<to) out.push({s,start:st,end:en});
+  });
+ }
+ return out;
+}
+
+function latestStats(s,now){
+ const list=instances(now-2*86400,now).filter(i=>i.s===s&&i.start<=now);
+ if(!list.length) return null;
+ const inst=list.reduce((a,b)=>b.start>a.start?b:a);
+ const to=Math.min(inst.end,now);
+ let h=-Infinity,l=Infinity;
+ candles.forEach(c=>{
+  if(c.t>=inst.start&&c.t<to){
+   if(c.h>h) h=c.h;
+   if(c.l<l) l=c.l;
+  }
+ });
+ return {inst,active:now<inst.end,h,l};
+}
+
+/* ---------- Chart ---------- */
+const RES={
+ "5m":{sec:300,span:86400,tick:3*3600},
+ "15m":{sec:900,span:3*86400,tick:12*3600},
+ "1h":{sec:3600,span:7*86400,tick:24*3600}
+};
+let res="15m",candles=[],reqId=0;
+
+const istHM=t=>{
+ const d=new Date((t+IST)*1000);
+ return pad(d.getUTCHours())+":"+pad(d.getUTCMinutes());
+};
+const istDM=t=>{
+ const d=new Date((t+IST)*1000);
+ return pad(d.getUTCDate())+"/"+pad(d.getUTCMonth()+1);
+};
+
+async function loadCandles(){
+ const my=++reqId;
+ const now=Math.floor(Date.now()/1000);
+ const url=API+"/history/candles?resolution="+res+"&symbol=BTCUSD&start="+(now-RES[res].span)+"&end="+now;
  try{
-  const r=await fetch(
-   "https://api.india.delta.exchange/v2/tickers/BTCUSD"
-  );
+  const r=await fetch(url);
   if(!r.ok) throw new Error("API response "+r.status);
   const j=await r.json();
-  if(!j.success || !j.result) throw new Error("Data unavailable");
-
-  const d=j.result;
-  document.getElementById("price").textContent=
-   "$"+fmt(d.close);
-  document.getElementById("high").textContent=
-   "$"+fmt(d.high);
-  document.getElementById("low").textContent=
-   "$"+fmt(d.low);
-  document.getElementById("volume").textContent=
-   d.volume ?? "--";
-  document.getElementById("oi").textContent=
-   d.oi ?? "--";
-  document.getElementById("status").textContent=
-   "Connected • Delta Exchange";
-  document.getElementById("updated").textContent=
-   "Last updated: "+new Date().toLocaleTimeString("en-IN");
+  if(!j.success||!Array.isArray(j.result)||!j.result.length) throw new Error("No candle data");
+  if(my!==reqId) return;
+  candles=j.result.map(c=>({t:+c.time,o:+c.open,h:+c.high,l:+c.low,c:+c.close}))
+   .sort((a,b)=>a.t-b.t);
+  document.getElementById("chartStatus").textContent=
+   "Live | "+candles.length+" candles | updated "+new Date().toLocaleTimeString("en-IN");
+  draw();
+  updateSessionStats();
  }catch(e){
-  document.getElementById("status").textContent=
-   "Connection error: "+e.message;
+  document.getElementById("chartStatus").textContent="Chart error: "+e.message;
  }
+}
+
+function draw(){
+ if(!candles.length) return;
+ const cv=document.getElementById("chart");
+ const W=document.getElementById("chartWrap").clientWidth;
+ const H=400;
+ const dpr=window.devicePixelRatio||1;
+ cv.width=W*dpr;cv.height=H*dpr;
+ cv.style.height=H+"px";
+ const ctx=cv.getContext("2d");
+ ctx.setTransform(dpr,0,0,dpr,0,0);
+ ctx.clearRect(0,0,W,H);
+
+ const padL=4,padR=58,padT=58,padB=24;
+ const step=RES[res].sec;
+ const t0=candles[0].t,t1=candles[candles.length-1].t+step;
+ const now=Math.floor(Date.now()/1000);
+ const x=t=>padL+(t-t0)/(t1-t0)*(W-padL-padR);
+
+ let lo=Infinity,hi=-Infinity;
+ candles.forEach(c=>{if(c.l<lo)lo=c.l;if(c.h>hi)hi=c.h});
+ const pr=(hi-lo)||1;
+ lo-=pr*0.04;hi+=pr*0.04;
+ const y=p=>padT+(hi-p)/(hi-lo)*(H-padT-padB);
+
+ ctx.font="11px Arial";
+ ctx.textBaseline="middle";
+
+ /* price grid */
+ ctx.strokeStyle="#1d2a42";ctx.lineWidth=1;ctx.fillStyle="#91a1b8";
+ ctx.textAlign="left";
+ for(let i=0;i<=5;i++){
+  const p=lo+(hi-lo)*i/5,yy=y(p);
+  ctx.beginPath();ctx.moveTo(padL,yy);ctx.lineTo(W-padR,yy);ctx.stroke();
+  ctx.fillText(fmt(p),W-padR+5,yy);
+ }
+
+ /* time grid + labels */
+ ctx.textAlign="center";ctx.textBaseline="top";
+ const tk=RES[res].tick;
+ for(let t=Math.ceil((t0+IST)/tk)*tk-IST;t<t1;t+=tk){
+  const xx=x(t);
+  ctx.strokeStyle="#1d2a42";
+  ctx.beginPath();ctx.moveTo(xx,padT);ctx.lineTo(xx,H-padB);ctx.stroke();
+  ctx.fillStyle="#91a1b8";
+  ctx.fillText(tk>=86400?istDM(t):istHM(t),xx,H-padB+6);
+ }
+
+ /* session lanes + break lines */
+ const inst=instances(t0,t1);
+ inst.forEach(i=>{
+  const li=SESS.indexOf(i.s);
+  const ly=4+li*17;
+  const xs=x(Math.max(i.start,t0)),xe=x(Math.min(i.end,t1));
+  ctx.fillStyle=i.s.color+"40";
+  ctx.fillRect(xs,ly,Math.max(xe-xs,1),14);
+  if(xe-xs>46){
+   ctx.fillStyle=i.s.color;ctx.font="bold 10px Arial";
+   ctx.textAlign="left";ctx.textBaseline="middle";
+   ctx.fillText(i.s.name,xs+4,ly+7);
+   ctx.font="11px Arial";
+  }
+  /* open break */
+  if(i.start>=t0&&i.start<=t1){
+   ctx.strokeStyle=i.s.color+"99";ctx.lineWidth=1;
+   ctx.setLineDash([6,4]);
+   ctx.beginPath();ctx.moveTo(x(i.start),ly);ctx.lineTo(x(i.start),H-padB);ctx.stroke();
+  }
+  /* close break */
+  if(i.end>=t0&&i.end<=t1){
+   ctx.strokeStyle=i.s.color+"55";
+   ctx.setLineDash([2,4]);
+   ctx.beginPath();ctx.moveTo(x(i.end),ly);ctx.lineTo(x(i.end),H-padB);ctx.stroke();
+  }
+  ctx.setLineDash([]);
+ });
+
+ /* candles */
+ const bw=Math.max(1,(W-padL-padR)/candles.length*0.7);
+ candles.forEach(c=>{
+  const up=c.c>=c.o;
+  ctx.strokeStyle=ctx.fillStyle=up?"#43d9a3":"#f0616d";
+  const xx=x(c.t+step/2);
+  ctx.lineWidth=1;
+  ctx.beginPath();ctx.moveTo(xx,y(c.h));ctx.lineTo(xx,y(c.l));ctx.stroke();
+  const top=y(Math.max(c.o,c.c)),bh=Math.max(1,Math.abs(y(c.o)-y(c.c)));
+  ctx.fillRect(xx-bw/2,top,bw,bh);
+ });
+
+ /* active session high / low */
+ SESS.forEach(s=>{
+  const st=latestStats(s,now);
+  if(!st||!st.active||!isFinite(st.h)) return;
+  const xs=x(Math.max(st.inst.start,t0));
+  ctx.strokeStyle=s.color;ctx.lineWidth=1;ctx.setLineDash([]);
+  [[st.h,"H"],[st.l,"L"]].forEach(([p,tag])=>{
+   ctx.beginPath();ctx.moveTo(xs,y(p));ctx.lineTo(W-padR,y(p));ctx.stroke();
+   ctx.fillStyle=s.color;ctx.textAlign="right";ctx.textBaseline="bottom";
+   ctx.fillText(s.name+" "+tag+" "+fmt(p),W-padR-4,y(p)-1);
+  });
+ });
+
+ /* last price */
+ const last=candles[candles.length-1].c,ly=y(last);
+ ctx.strokeStyle="#e8eef9";ctx.lineWidth=1;ctx.setLineDash([3,3]);
+ ctx.beginPath();ctx.moveTo(padL,ly);ctx.lineTo(W-padR,ly);ctx.stroke();
+ ctx.setLineDash([]);
+ ctx.fillStyle="#e8eef9";
+ ctx.fillRect(W-padR,ly-9,padR,18);
+ ctx.fillStyle="#0b1120";ctx.textAlign="left";ctx.textBaseline="middle";
+ ctx.fillText(fmt(last),W-padR+4,ly);
+}
+
+/* ---------- Session cards ---------- */
+function updateSessionStats(){
+ const now=Math.floor(Date.now()/1000);
+ SESS.forEach(s=>{
+  const el=document.getElementById(s.id+"-hl");
+  const st=candles.length?latestStats(s,now):null;
+  if(!st||!isFinite(st.h)){el.textContent="--";return}
+  el.innerHTML=(st.active?'<span class="active">Active</span>':"Ended")+
+   " | High $"+fmt(st.h)+" | Low $"+fmt(st.l)+" | Range $"+fmt(st.h-st.l);
+ });
 }
 
 function sessions(){
  const parts=new Intl.DateTimeFormat("en-GB",{
-  timeZone:"Asia/Kolkata",
-  hour:"2-digit",minute:"2-digit",
-  hourCycle:"h23"
+  timeZone:"Asia/Kolkata",hour:"2-digit",minute:"2-digit",hourCycle:"h23"
  }).formatToParts(new Date());
  const h=Number(parts.find(x=>x.type==="hour").value);
  const m=Number(parts.find(x=>x.type==="minute").value);
  const t=h*60+m;
-
- const ranges=[
-  ["asia",330,870],
-  ["london",810,1350],
-  ["newyork",1110,210]
- ];
- ranges.forEach(([id,start,end])=>{
-  const active=start<end
-   ?t>=start&&t<end
-   :t>=start||t<end;
-  document.getElementById(id).style.borderLeftColor=
-   active?"#43d9a3":"#293750";
+ SESS.forEach(s=>{
+  const end=(s.start+s.len)%1440;
+  const active=s.start<end?t>=s.start&&t<end:t>=s.start||t<end;
+  document.getElementById(s.id).style.borderLeftColor=active?s.color:"#293750";
  });
 }
+
+/* ---------- Ticker ---------- */
+async function updatePrice(){
+ try{
+  const r=await fetch(API+"/tickers/BTCUSD");
+  if(!r.ok) throw new Error("API response "+r.status);
+  const j=await r.json();
+  if(!j.success||!j.result) throw new Error("Data unavailable");
+  const d=j.result;
+  document.getElementById("price").textContent="$"+fmt(d.close);
+  document.getElementById("high").textContent="$"+fmt(d.high);
+  document.getElementById("low").textContent="$"+fmt(d.low);
+  document.getElementById("volume").textContent=d.volume??"--";
+  document.getElementById("oi").textContent=d.oi??"--";
+  document.getElementById("status").textContent="Connected • Delta Exchange";
+  document.getElementById("updated").textContent=
+   "Last updated: "+new Date().toLocaleTimeString("en-IN");
+ }catch(e){
+  document.getElementById("status").textContent="Connection error: "+e.message;
+ }
+}
+
+document.getElementById("tf").addEventListener("click",e=>{
+ const b=e.target.closest("button");
+ if(!b) return;
+ res=b.dataset.r;
+ document.querySelectorAll("#tf button").forEach(x=>x.classList.toggle("on",x===b));
+ document.getElementById("chartStatus").textContent="Loading candles...";
+ loadCandles();
+});
+window.addEventListener("resize",draw);
+
 updatePrice();
 sessions();
+loadCandles();
 setInterval(updatePrice,5000);
+setInterval(loadCandles,10000);
 setInterval(sessions,30000);
 </script>
 </body>
