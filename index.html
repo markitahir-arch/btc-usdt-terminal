@@ -436,7 +436,7 @@ async function updatePrice(){
  }catch(e){
   if(Date.now()-lastWs>5000){
    document.getElementById("status").textContent="Connection error: "+e.message;
-  } hu
+  }
  }
  restBusy=false;
 }
