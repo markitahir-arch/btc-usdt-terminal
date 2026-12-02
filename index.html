@@ -13,11 +13,16 @@
   button{background:#2a2e39;color:#d1d4dc;border:0;border-radius:4px;padding:4px 9px;font-size:12px}
   .cw{position:relative}
   .ax{position:absolute;right:0;top:0;bottom:20px;width:62px;touch-action:none}
+  .tabs{display:flex;gap:6px;margin:6px 0}
+  .tabs button{flex:1;padding:9px;font-size:13px}
+  .tabs button.on{background:#2962ff;color:#fff}
+  section.hid{display:none}
 </style>
 </head>
 <body>
 
 <h2>BTC Terminal (Live, 1s)</h2>
+<div class="tabs"><button id="tab1" class="on">Order Flow PRO</button><button id="tab2">RVP x4</button></div>
 
 <!-- ===== Order Flow PRO ===== -->
 <section style="margin:12px 0;background:#0b0e14;border-radius:10px;padding:8px">
@@ -38,7 +43,7 @@
 </section>
 
 <!-- ===== RVP x4 ===== -->
-<section style="margin:12px 0;background:#0b0e14;border-radius:10px;padding:8px">
+<section class="hid" style="margin:12px 0;background:#0b0e14;border-radius:10px;padding:8px">
   <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;margin-bottom:6px">
     <b>RVP x4</b>
     <select id="rvpTf"><option>1m</option><option>5m</option><option>15m</option><option>30m</option><option>1h</option><option>4h</option><option>1d</option></select>
@@ -211,7 +216,15 @@ function tag(G,L){const{ctx,Y,xr,pad,H}=G,col=L.c>=L.o?"#26a69a":"#ef5350",y=Y(L
     const closed=C.slice(0,-1);
     const key=C.length+"|"+closed[closed.length-1].t+"|"+$("obTrend").checked+$("obDelta").checked;
     if(key!==ck){ck=key;RS=analyze(closed);}
-    const R=RS,G=base(cv,C,V,SEC[$("obTf").value]),{ctx,s,e,X,Y,bw,pad,W}=G;
+    const R=RS,n=closed.length-1;
+    /* alert chalta rahega, chahe ye tab chhupa ho */
+    const sg=R.sigs[R.sigs.length-1];
+    if(sg&&sg.i===n&&closed[n].t!==lastAlert){lastAlert=closed[n].t;
+      const a=$("obAlert");a.style.display="block";a.style.background=sg.buy?"#1b5e20":"#b71c1c";
+      a.textContent=sg.buy?"BTC BUY: Bullish OB + Trend + Delta confirmation":"BTC SELL: Bearish OB + Trend + Delta confirmation";
+      if(navigator.vibrate)navigator.vibrate(300);}
+    if(!cv.clientWidth)return;
+    const G=base(cv,C,V,SEC[$("obTf").value]),{ctx,s,e,X,Y,bw,pad}=G;
     R.blocks.forEach(ob=>{
       const x1=Math.max(pad.l,X(Math.max(ob.from,s))-bw/2),x2=G.xr;if(x2<=x1)return;
       const col=ob.bull?"38,198,130":"239,83,80";
@@ -233,7 +246,7 @@ function tag(G,L){const{ctx,Y,xr,pad,H}=G,col=L.c>=L.o?"#26a69a":"#ef5350",y=Y(L
     const lc=C[C.length-1];
     tag(G,lc);
     $("obPrice").textContent=lc.c.toFixed(1);
-    const n=closed.length-1,bull=R.e1[n]>R.e2[n]&&R.e2[n]>R.e3[n],bear=R.e1[n]<R.e2[n]&&R.e2[n]<R.e3[n];
+    const bull=R.e1[n]>R.e2[n]&&R.e2[n]>R.e3[n],bear=R.e1[n]<R.e2[n]&&R.e2[n]<R.e3[n];
     const dlt=lc.v*(lc.c-lc.o)/Math.max(lc.h-lc.l,P.tick),bv=(lc.v+dlt)/2,sv=(lc.v-dlt)/2,dp=lc.v>0?dlt/lc.v*100:0;
     const f=x=>Math.abs(x)>=1e6?(x/1e6).toFixed(2)+"M":Math.abs(x)>=1e3?(x/1e3).toFixed(1)+"K":x.toFixed(0);
     $("obDash").innerHTML=
@@ -242,11 +255,6 @@ function tag(G,L){const{ctx,Y,xr,pad,H}=G,col=L.c>=L.o?"#26a69a":"#ef5350",y=Y(L
       `<span>Delta%: <b style="color:${dlt>=0?"#76ff03":"#ef5350"}">${dp.toFixed(2)}%</b></span>`+
       `<span>Cum Delta: <b style="color:${R.cum>=0?"#76ff03":"#ef5350"}">${f(R.cum)}</b></span>`+
       `<span>Blocks: <b style="color:#ffeb3b">${R.blocks.length}</b></span>`;
-    const sg=R.sigs[R.sigs.length-1];
-    if(sg&&sg.i===n&&closed[n].t!==lastAlert){lastAlert=closed[n].t;
-      const a=$("obAlert");a.style.display="block";a.style.background=sg.buy?"#1b5e20":"#b71c1c";
-      a.textContent=sg.buy?"BTC BUY: Bullish OB + Trend + Delta confirmation":"BTC SELL: Bearish OB + Trend + Delta confirmation";
-      if(navigator.vibrate)navigator.vibrate(300);}
   }
 
   async function load(full){
@@ -303,7 +311,7 @@ function tag(G,L){const{ctx,Y,xr,pad,H}=G,col=L.c>=L.o?"#26a69a":"#ef5350",y=Y(L
   }
 
   function draw(){
-    if(candles.length<2)return;
+    if(candles.length<2||!cv.clientWidth)return;
     const G=base(cv,candles,V,SEC[$("rvpTf").value]),{ctx,X,Y,bw,cw,pad}=G;
     drawC(G);
     const lens=[1,2,3,4].filter(i=>$("rvpOn"+i).checked).map(i=>+$("rvpLen"+i).value);
@@ -360,6 +368,14 @@ function tag(G,L){const{ctx,Y,xr,pad,H}=G,col=L.c>=L.o?"#26a69a":"#ef5350",y=Y(L
   load(true);
   setInterval(()=>load(false),1000);
 })();
+
+/* ===== Tabs: dono chart alag-alag panel me ===== */
+const secs=[$("obCv").closest("section"),$("rvpCanvas").closest("section")];
+[1,2].forEach(n=>$("tab"+n).onclick=()=>{
+  secs.forEach((s,i)=>s.classList.toggle("hid",i!==n-1));
+  [1,2].forEach(k=>$("tab"+k).className=k===n?"on":"");
+  window.dispatchEvent(new Event("resize"));
+});
 </script>
 </body>
 </html>
