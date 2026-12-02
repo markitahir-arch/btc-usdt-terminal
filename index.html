@@ -1,257 +1,146 @@
+<!-- ===== RVP x4 : Rolling Volume Profile (live, 1s) ===== -->
+<section id="rvp-wrap" style="margin:12px 0;background:#0b0e14;border-radius:10px;padding:8px;color:#cfd6e4;font-family:sans-serif">
+  <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;margin-bottom:6px">
+    <b>RVP x4</b>
+    <select id="rvpTf"><option>1m</option><option>5m</option><option>15m</option></select>
+    <label><input type="checkbox" id="rvpOn1" checked> P1</label><input id="rvpLen1" type="number" value="100" style="width:55px">
+    <label><input type="checkbox" id="rvpOn2"> P2</label><input id="rvpLen2" type="number" value="200" style="width:55px">
+    <label><input type="checkbox" id="rvpOn3"> P3</label><input id="rvpLen3" type="number" value="300" style="width:55px">
+    <label><input type="checkbox" id="rvpOn4"> P4</label><input id="rvpLen4" type="number" value="500" style="width:55px">
+    <label>Rows <input id="rvpRows" type="number" value="70" style="width:50px"></label>
+    <label>VA% <input id="rvpVA" type="number" value="70" style="width:45px"></label>
+    <select id="rvpMode"><option>Up/Down</option><option>Total</option><option>Delta</option></select>
+    <span id="rvpPrice" style="margin-left:auto;font-weight:bold"></span>
+  </div>
+  <canvas id="rvpCanvas" style="width:100%;height:420px;display:block"></canvas>
+</section>
 
- //@version=6
-indicator("BTC Institutional Order Flow PRO", overlay=true, max_boxes_count=200, max_lines_count=200, max_labels_count=200)
+<script>
+(function(){
+  const SYMBOL = "BTCUSD";                 // apna symbol yahan badlo
+  const API = "https://api.india.delta.exchange/v2/history/candles";
+  const RES_SEC = {"1m":60,"5m":300,"15m":900};
+  const POC_COL = ["#ffffff","#2962ff","#ff9800","#9c27b0"];
+  const UP="rgba(38,198,218,.55)", DN="rgba(240,98,146,.55)";
+  const UPVA="rgba(38,198,218,.9)", DNVA="rgba(240,98,146,.9)";
+  let candles=[]; // {t,o,h,l,c,v}
+  const $=id=>document.getElementById(id);
+  const cv=$("rvpCanvas"), ctx=cv.getContext("2d");
 
-//━━━━━━━━ INPUTS ━━━━━━━━
-g1 = "Order Block Detection"
-pivotLen = input.int(8, "Pivot Length", minval=2, group=g1)
-baseBars = input.int(4, "Formation Candles", minval=2, maxval=10, group=g1)
-atrLen = input.int(14, "ATR Length", group=g1)
-impulseATR = input.float(1.1, "Impulse ATR", step=0.1, group=g1)
-minZoneATR = input.float(0.12, "Minimum Zone ATR", group=g1)
-maxZoneATR = input.float(1.2, "Maximum Zone ATR", group=g1)
-maxBlocks = input.int(6, "Maximum Blocks", minval=1, maxval=15, group=g1)
-extendBars = input.int(60, "Zone Extension", group=g1)
-invalidation = input.string("Close", "Invalidation", options=["Close","Wick"], group=g1)
+  async function load(full){
+    const tf=$("rvpTf").value, sec=RES_SEC[tf];
+    const end=Math.floor(Date.now()/1000);
+    const cnt=full?600:5;
+    const start=end-sec*cnt;
+    try{
+      const r=await fetch(`${API}?resolution=${tf}&symbol=${SYMBOL}&start=${start}&end=${end}`);
+      const j=await r.json();
+      const arr=(j.result||[]).map(x=>({t:x.time,o:+x.open,h:+x.high,l:+x.low,c:+x.close,v:+x.volume})).sort((a,b)=>a.t-b.t);
+      if(full||!candles.length){candles=arr;}
+      else{ arr.forEach(c=>{const i=candles.findIndex(k=>k.t===c.t); if(i>=0)candles[i]=c; else if(c.t>candles[candles.length-1].t)candles.push(c);}); }
+      draw();
+    }catch(e){console.error("RVP load",e);}
+  }
 
-g2 = "EMA Trend"
-showEMA = input.bool(true, "Show EMA", group=g2)
-emaFastLen = input.int(20, "EMA Fast", group=g2)
-emaMidLen = input.int(50, "EMA Medium", group=g2)
-emaSlowLen = input.int(200, "EMA Slow", group=g2)
-useTrend = input.bool(true, "Trend Confirmation", group=g2)
+  // Pine calcProfile ka port
+  function profile(n,rowsWanted){
+    const w=candles.slice(-n); if(w.length<2) return null;
+    let hi=-Infinity, lo=Infinity;
+    w.forEach(c=>{hi=Math.max(hi,c.h);lo=Math.min(lo,c.l);});
+    const rows=Math.max(1,rowsWanted), step=(hi-lo)/rows||0.01;
+    const up=new Array(rows).fill(0), dn=new Array(rows).fill(0);
+    w.forEach(c=>{
+      const isUp=c.c>=c.o;
+      const r1=Math.max(0,Math.min(rows-1,Math.floor((c.l-lo)/step)));
+      const r2=Math.max(0,Math.min(rows-1,Math.floor((c.h-lo)/step)));
+      for(let r=r1;r<=r2;r++){
+        let share=c.v;
+        if(c.h>c.l){const rb=lo+r*step,rt=rb+step;share=c.v*Math.max(0,Math.min(c.h,rt)-Math.max(c.l,rb))/(c.h-c.l);}
+        if(isUp)up[r]+=share; else dn[r]+=share;
+      }
+    });
+    const tot=up.map((u,i)=>u+dn[i]);
+    const total=tot.reduce((a,b)=>a+b,0);
+    const poc=tot.indexOf(Math.max(...tot));
+    let l=poc,h=poc,acc=tot[poc];
+    const target=total*(+$("rvpVA").value)/100;
+    while(acc<target&&(l>0||h<rows-1)){
+      const a=h<rows-1?tot[h+1]:-1, b=l>0?tot[l-1]:-1;
+      if(a>=b){h++;acc+=a;}else{l--;acc+=b;}
+    }
+    return {up,dn,tot,lo,hi,step,rows,poc,vaLo:l,vaHi:h,n:w.length};
+  }
 
-g3 = "Delta"
-showDelta = input.bool(true, "Show Dashboard", group=g3)
-deltaFilter = input.bool(true, "Delta Confirmation", group=g3)
-deltaSmooth = input.int(10, "Delta Smoothing", group=g3)
-showPOC = input.bool(true, "Show POC Proxy", group=g3)
+  function draw(){
+    const dpr=window.devicePixelRatio||1;
+    const W=cv.clientWidth,H=cv.clientHeight;
+    cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);
+    ctx.clearRect(0,0,W,H);
+    if(candles.length<2)return;
+    const show=Math.min(candles.length,Math.max(...[1,2,3,4].filter(i=>$("rvpOn"+i).checked).map(i=>+$("rvpLen"+i).value),100));
+    const view=candles.slice(-show);
+    const pad={l:6,r:62,t:8,b:8};
+    let hi=-Infinity,lo=Infinity;
+    view.forEach(c=>{hi=Math.max(hi,c.h);lo=Math.min(lo,c.l);});
+    const pr=hi-lo||1;
+    const X=i=>pad.l+(i+0.5)*(W-pad.l-pad.r)/view.length;
+    const Y=p=>pad.t+(hi-p)/pr*(H-pad.t-pad.b);
+    const cw=Math.max(1,(W-pad.l-pad.r)/view.length*0.7);
+    // grid + price scale
+    ctx.font="10px sans-serif";ctx.fillStyle="#7d8798";ctx.strokeStyle="#1b212c";
+    for(let k=0;k<=6;k++){const p=lo+pr*k/6,y=Y(p);ctx.beginPath();ctx.moveTo(pad.l,y);ctx.lineTo(W-pad.r,y);ctx.stroke();ctx.fillText(p.toFixed(1),W-pad.r+4,y+3);}
+    // candles
+    view.forEach((c,i)=>{
+      const col=c.c>=c.o?"#26a69a":"#ef5350";ctx.strokeStyle=col;ctx.fillStyle=col;
+      ctx.beginPath();ctx.moveTo(X(i),Y(c.h));ctx.lineTo(X(i),Y(c.l));ctx.stroke();
+      const yo=Y(c.o),yc=Y(c.c);ctx.fillRect(X(i)-cw/2,Math.min(yo,yc),cw,Math.max(1,Math.abs(yo-yc)));
+    });
+    // profiles
+    const mode=$("rvpMode").value, rowsW=+$("rvpRows").value;
+    const nOn=[1,2,3,4].filter(i=>$("rvpOn"+i).checked).length||1;
+    const rows=Math.min(rowsW,Math.floor(240/nOn));
+    [1,2,3,4].forEach(i=>{
+      if(!$("rvpOn"+i).checked)return;
+      const P=profile(Math.min(+$("rvpLen"+i).value,candles.length),rows); if(!P)return;
+      const startIdx=Math.max(0,view.length-P.n);
+      const xL=X(startIdx)-cw/2, xR=W-pad.r;
+      const maxLen=(xR-xL)*0.30;
+      let mx=0;
+      for(let r=0;r<P.rows;r++)mx=Math.max(mx,mode==="Delta"?Math.abs(P.up[r]-P.dn[r]):P.tot[r]);
+      if(mx>0)for(let r=0;r<P.rows;r++){
+        const yT=Y(P.lo+(r+1)*P.step),yB=Y(P.lo+r*P.step),hh=Math.max(1,yB-yT-0.5);
+        const inVA=r>=P.vaLo&&r<=P.vaHi,u=P.up[r],d=P.dn[r];
+        const cU=inVA?UPVA:UP,cD=inVA?DNVA:DN;
+        if(mode==="Up/Down"){
+          const a=u/mx*maxLen,b=(u+d)/mx*maxLen;
+          ctx.fillStyle=cU;ctx.fillRect(xL,yT,a,hh);
+          ctx.fillStyle=cD;ctx.fillRect(xL+a,yT,b-a,hh);
+        }else if(mode==="Total"){
+          ctx.fillStyle=cU;ctx.fillRect(xL,yT,(u+d)/mx*maxLen,hh);
+        }else{
+          ctx.fillStyle=u>=d?cU:cD;ctx.fillRect(xL,yT,Math.abs(u-d)/mx*maxLen,hh);
+        }
+      }
+      const pocP=P.lo+(P.poc+0.5)*P.step, vah=P.lo+(P.vaHi+1)*P.step, val=P.lo+P.vaLo*P.step;
+      ctx.lineWidth=2;ctx.strokeStyle=POC_COL[i-1];
+      ctx.beginPath();ctx.moveTo(xL,Y(pocP));ctx.lineTo(xR,Y(pocP));ctx.stroke();
+      ctx.lineWidth=1;ctx.setLineDash([4,3]);ctx.strokeStyle="#8a93a3";
+      [vah,val].forEach(p=>{ctx.beginPath();ctx.moveTo(xL,Y(p));ctx.lineTo(xR,Y(p));ctx.stroke();});
+      ctx.setLineDash([]);
+      ctx.fillStyle=POC_COL[i-1];ctx.fillText("POC"+i+" "+pocP.toFixed(1),xR+4,Y(pocP)-2);
+    });
+    // last price line
+    const last=view[view.length-1].c;
+    ctx.strokeStyle="#ef5350";ctx.setLineDash([2,3]);ctx.beginPath();ctx.moveTo(pad.l,Y(last));ctx.lineTo(W-pad.r,Y(last));ctx.stroke();ctx.setLineDash([]);
+    $("rvpPrice").textContent=last.toFixed(1);
+  }
 
-g4 = "Support Resistance"
-showSR = input.bool(true, "Show Swing Levels", group=g4)
-srLen = input.int(10, "Swing Length", group=g4)
-
-g5 = "Signals"
-showSignals = input.bool(true, "Show Signals", group=g5)
-enableAlerts = input.bool(true, "Enable Alerts", group=g5)
-
-bullColor = input.color(color.lime, "Bullish Color")
-bearColor = input.color(color.red, "Bearish Color")
-
-//━━━━━━━━ TREND ━━━━━━━━
-atr = ta.atr(atrLen)
-
-ema20 = ta.ema(close, emaFastLen)
-ema50 = ta.ema(close, emaMidLen)
-ema200 = ta.ema(close, emaSlowLen)
-
-bullTrend = ema20 > ema50 and ema50 > ema200
-bearTrend = ema20 < ema50 and ema50 < ema200
-
-plot(showEMA ? ema20 : na, "EMA 20", color=color.aqua)
-plot(showEMA ? ema50 : na, "EMA 50", color=color.orange)
-plot(showEMA ? ema200 : na, "EMA 200", color=color.white, linewidth=2)
-
-//━━━━━━━━ ESTIMATED DELTA ━━━━━━━━
-candleRange = math.max(high-low, syminfo.mintick)
-delta = volume * (close-open) / candleRange
-
-buyVolume = (volume+delta)/2
-sellVolume = (volume-delta)/2
-
-deltaPercent = volume > 0 ? delta/volume*100 : 0
-deltaMA = ta.ema(delta, deltaSmooth)
-cumulativeDelta = ta.cum(delta)
-
-deltaBull = delta > 0 and deltaMA > 0
-deltaBear = delta < 0 and deltaMA < 0
-
-//━━━━━━━━ SUPPORT RESISTANCE ━━━━━━━━
-srHigh = ta.pivothigh(high,srLen,srLen)
-srLow = ta.pivotlow(low,srLen,srLen)
-
-plot(showSR ? srHigh : na, "Swing Resistance", color=color.red, style=plot.style_circles, linewidth=3, offset=-srLen)
-plot(showSR ? srLow : na, "Swing Support", color=color.lime, style=plot.style_circles, linewidth=3, offset=-srLen)
-
-//━━━━━━━━ ORDER BLOCK TYPE ━━━━━━━━
-type OB
-    box zone
-    line pocLine
-    float top
-    float bottom
-    float mid
-    bool bullish
-    bool touched
-
-var array<OB> blocks = array.new<OB>()
-
-//━━━━━━━━ PIVOTS ━━━━━━━━
-ph = ta.pivothigh(high,pivotLen,pivotLen)
-pl = ta.pivotlow(low,pivotLen,pivotLen)
-
-bullImpulse = not na(pl) and close-low[pivotLen] >= atr[pivotLen]*impulseATR
-bearImpulse = not na(ph) and high[pivotLen]-close >= atr[pivotLen]*impulseATR
-
-//━━━━━━━━ CREATE BLOCK ━━━━━━━━
-createBlock(bool bullish) =>
-    float rawTop = na
-    float rawBot = na
-    float maxVol = -1.0
-    float pocPrice = na
-    float formationDelta = 0.0
-
-    for i = pivotLen to pivotLen+baseBars-1
-        if bullish
-            rawTop := na(rawTop) ? math.max(open[i],close[i]) : math.max(rawTop,math.max(open[i],close[i]))
-            rawBot := na(rawBot) ? low[i] : math.min(rawBot,low[i])
-        else
-            rawTop := na(rawTop) ? high[i] : math.max(rawTop,high[i])
-            rawBot := na(rawBot) ? math.min(open[i],close[i]) : math.min(rawBot,math.min(open[i],close[i]))
-
-        formationDelta += volume[i]*(close[i]-open[i])/math.max(high[i]-low[i],syminfo.mintick)
-
-        if volume[i] > maxVol
-            maxVol := volume[i]
-            pocPrice := hlc3[i]
-
-    float zoneH = rawTop-rawBot
-    float minH = atr[pivotLen]*minZoneATR
-    float maxH = atr[pivotLen]*maxZoneATR
-
-    if zoneH < minH
-        float center = math.avg(rawTop,rawBot)
-        rawTop := center+minH/2
-        rawBot := center-minH/2
-
-    if rawTop-rawBot > maxH
-        float center = math.avg(rawTop,rawBot)
-        rawTop := center+maxH/2
-        rawBot := center-maxH/2
-
-    float middle = math.avg(rawTop,rawBot)
-    color zoneColor = bullish ? bullColor : bearColor
-
-    box newBox = box.new(bar_index-pivotLen,rawTop,bar_index+extendBars,rawBot,
-         xloc=xloc.bar_index,
-         bgcolor=color.new(zoneColor,88),
-         border_color=color.new(zoneColor,20),
-         border_width=2)
-
-    line newPoc = line.new(bar_index-pivotLen,pocPrice,bar_index+extendBars,pocPrice,
-         xloc=xloc.bar_index,
-         color=color.yellow,
-         width=2,
-         style=line.style_dashed)
-
-    box.set_text(newBox,(bullish ? "BULLISH OB" : "BEARISH OB")+
-         "\nFormation Delta: "+str.tostring(formationDelta,format.volume)+
-         "\nPOC Proxy: "+str.tostring(pocPrice,format.mintick))
-
-    OB.new(newBox,newPoc,rawTop,rawBot,middle,bullish,false)
-
-//━━━━━━━━ ADD BULLISH BLOCK ━━━━━━━━
-if bullImpulse and barstate.isconfirmed
-    OB newOB = createBlock(true)
-    if array.size(blocks) >= maxBlocks
-        OB oldOB = array.shift(blocks)
-        box.delete(oldOB.zone)
-        line.delete(oldOB.pocLine)
-    array.push(blocks,newOB)
-
-//━━━━━━━━ ADD BEARISH BLOCK ━━━━━━━━
-if bearImpulse and barstate.isconfirmed
-    OB newOB = createBlock(false)
-    if array.size(blocks) >= maxBlocks
-        OB oldOB = array.shift(blocks)
-        box.delete(oldOB.zone)
-        line.delete(oldOB.pocLine)
-    array.push(blocks,newOB)
-
-//━━━━━━━━ RETEST ENGINE ━━━━━━━━
-bool buySignal = false
-bool sellSignal = false
-
-if array.size(blocks)>0
-    for i = array.size(blocks)-1 to 0
-        OB ob = array.get(blocks,i)
-
-        box.set_right(ob.zone,bar_index+extendBars)
-        line.set_x2(ob.pocLine,bar_index+extendBars)
-        line.set_color(ob.pocLine,showPOC ? color.yellow : color.new(color.yellow,100))
-
-        bool inside = high >= ob.bottom and low <= ob.top
-
-        if inside
-            ob.touched := true
-
-        bool trendLong = not useTrend or bullTrend
-        bool trendShort = not useTrend or bearTrend
-
-        bool deltaLong = not deltaFilter or deltaBull
-        bool deltaShort = not deltaFilter or deltaBear
-
-        bool longConfirm = ob.bullish and ob.touched and inside and close>ob.mid and close[1]<=ob.mid
-        bool shortConfirm = not ob.bullish and ob.touched and inside and close<ob.mid and close[1]>=ob.mid
-
-        if barstate.isconfirmed
-            if longConfirm and trendLong and deltaLong
-                buySignal := true
-                ob.touched := false
-
-            if shortConfirm and trendShort and deltaShort
-                sellSignal := true
-                ob.touched := false
-
-        bool broken = invalidation=="Close" ?
-             (ob.bullish ? close<ob.bottom : close>ob.top) :
-             (ob.bullish ? low<ob.bottom : high>ob.top)
-
-        if barstate.isconfirmed and broken
-            box.delete(ob.zone)
-            line.delete(ob.pocLine)
-            array.remove(blocks,i)
-
-//━━━━━━━━ SIGNALS ━━━━━━━━
-plotshape(showSignals and buySignal,title="BUY",
-     style=shape.labelup,location=location.belowbar,
-     color=color.lime,text="BUY",textcolor=color.black)
-
-plotshape(showSignals and sellSignal,title="SELL",
-     style=shape.labeldown,location=location.abovebar,
-     color=color.red,text="SELL",textcolor=color.white)
-
-//━━━━━━━━ DASHBOARD ━━━━━━━━
-var table dash = table.new(position.top_right,2,7,
-     bgcolor=color.new(color.black,10),border_width=1)
-
-if barstate.islast and showDelta
-    string trendText = bullTrend ? "BULLISH" : bearTrend ? "BEARISH" : "NEUTRAL"
-    color trendColor = bullTrend ? color.lime : bearTrend ? color.red : color.gray
-
-    table.cell(dash,0,0,"BTC ORDER FLOW PRO",text_color=color.yellow)
-    table.cell(dash,1,0,timeframe.period,text_color=color.white)
-
-    table.cell(dash,0,1,"EMA TREND",text_color=color.white)
-    table.cell(dash,1,1,trendText,text_color=trendColor)
-
-    table.cell(dash,0,2,"EST. BUY VOL",text_color=color.white)
-    table.cell(dash,1,2,str.tostring(buyVolume,format.volume),text_color=color.lime)
-
-    table.cell(dash,0,3,"EST. SELL VOL",text_color=color.white)
-    table.cell(dash,1,3,str.tostring(sellVolume,format.volume),text_color=color.red)
-
-    table.cell(dash,0,4,"EST. DELTA %",text_color=color.white)
-    table.cell(dash,1,4,str.tostring(deltaPercent,"#.##")+"%",text_color=delta>=0 ? color.lime : color.red)
-
-    table.cell(dash,0,5,"CUM. DELTA",text_color=color.white)
-    table.cell(dash,1,5,str.tostring(cumulativeDelta,format.volume),text_color=cumulativeDelta>=0 ? color.lime : color.red)
-
-    table.cell(dash,0,6,"ACTIVE BLOCKS",text_color=color.white)
-    table.cell(dash,1,6,str.tostring(array.size(blocks)),text_color=color.yellow)
-
-//━━━━━━━━ ALERTS ━━━━━━━━
-alertcondition(enableAlerts and buySignal,title="BTC BUY Confirmation",
-     message="BTC Bullish OB + Trend + Delta Confirmation")
-
-alertcondition(enableAlerts and sellSignal,title="BTC SELL Confirmation",
-     message="BTC Bearish OB + Trend + Delta Confirmation")
+  ["rvpTf"].forEach(id=>$(id).addEventListener("change",()=>load(true)));
+  ["rvpOn1","rvpOn2","rvpOn3","rvpOn4","rvpLen1","rvpLen2","rvpLen3","rvpLen4","rvpRows","rvpVA","rvpMode"].forEach(id=>$(id).addEventListener("input",draw));
+  window.addEventListener("resize",draw);
+  load(true);
+  setInterval(()=>load(false),1000);      // har 1 second update
+  setInterval(()=>load(true),60000);      // har 1 minute full refresh
+})();
+</script>
+<!-- ===== end RVP x4 ===== -->
