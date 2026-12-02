@@ -1,5 +1,22 @@
-<!-- ===== BTC Institutional Order Flow PRO (live 1s) ===== -->
-<section style="margin:12px 0;background:#0b0e14;border-radius:10px;padding:8px;color:#cfd6e4;font-family:sans-serif">
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BTC Terminal - Order Flow PRO + RVP x4</title>
+<style>
+  body{margin:0;background:#06080d;color:#cfd6e4;font-family:sans-serif;padding:8px}
+  h2{font-size:15px;margin:6px 4px;color:#ffeb3b}
+  select,input{background:#141a24;color:#cfd6e4;border:1px solid #2a3344;border-radius:4px}
+  label{white-space:nowrap}
+</style>
+</head>
+<body>
+
+<h2>BTC Terminal (Live, 1s)</h2>
+
+<!-- ===== Order Flow PRO ===== -->
+<section style="margin:12px 0;background:#0b0e14;border-radius:10px;padding:8px">
   <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;margin-bottom:6px">
     <b style="color:#ffeb3b">BTC ORDER FLOW PRO</b>
     <select id="obTf"><option>1m</option><option>5m</option><option>15m</option><option>1h</option></select>
@@ -12,16 +29,48 @@
   <div id="obDash" style="display:flex;flex-wrap:wrap;gap:12px;font-size:12px;margin-bottom:6px"></div>
   <div id="obAlert" style="display:none;padding:6px 10px;border-radius:6px;font-weight:bold;margin-bottom:6px"></div>
   <canvas id="obCv" style="width:100%;height:460px;display:block"></canvas>
+  <div id="obErr" style="color:#ef5350;font-size:11px"></div>
+</section>
+
+<!-- ===== RVP x4 ===== -->
+<section style="margin:12px 0;background:#0b0e14;border-radius:10px;padding:8px">
+  <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;margin-bottom:6px">
+    <b>RVP x4</b>
+    <select id="rvpTf"><option>1m</option><option>5m</option><option>15m</option></select>
+    <label><input type="checkbox" id="rvpOn1" checked> P1</label><input id="rvpLen1" type="number" value="100" style="width:55px">
+    <label><input type="checkbox" id="rvpOn2"> P2</label><input id="rvpLen2" type="number" value="200" style="width:55px">
+    <label><input type="checkbox" id="rvpOn3"> P3</label><input id="rvpLen3" type="number" value="300" style="width:55px">
+    <label><input type="checkbox" id="rvpOn4"> P4</label><input id="rvpLen4" type="number" value="500" style="width:55px">
+    <label>Rows <input id="rvpRows" type="number" value="70" style="width:50px"></label>
+    <label>VA% <input id="rvpVA" type="number" value="70" style="width:45px"></label>
+    <select id="rvpMode"><option>Up/Down</option><option>Total</option><option>Delta</option></select>
+    <span id="rvpPrice" style="margin-left:auto;font-weight:bold"></span>
+  </div>
+  <canvas id="rvpCanvas" style="width:100%;height:420px;display:block"></canvas>
+  <div id="rvpErr" style="color:#ef5350;font-size:11px"></div>
 </section>
 
 <script>
+const SYMBOL="BTCUSD";   // symbol yahan badlo
+const API="https://api.india.delta.exchange/v2/history/candles";
+const SEC={"1m":60,"5m":300,"15m":900,"1h":3600};
+const $=id=>document.getElementById(id);
+
+async function fetchCandles(tf,count){
+  const sec=SEC[tf],end=Math.floor(Date.now()/1000);
+  const r=await fetch(`${API}?resolution=${tf}&symbol=${SYMBOL}&start=${end-sec*count}&end=${end}`);
+  const j=await r.json();
+  return (j.result||[]).map(x=>({t:x.time,o:+x.open,h:+x.high,l:+x.low,c:+x.close,v:+x.volume})).sort((a,b)=>a.t-b.t);
+}
+function merge(C,arr){
+  arr.forEach(c=>{const i=C.findIndex(k=>k.t===c.t);if(i>=0)C[i]=c;else if(!C.length||c.t>C[C.length-1].t)C.push(c);});
+  return C;
+}
+
+/* ================= ORDER FLOW PRO ================= */
 (function(){
-  const SYMBOL="BTCUSD";   // apna symbol yahan badlo
-  const API="https://api.india.delta.exchange/v2/history/candles";
-  const SEC={"1m":60,"5m":300,"15m":900,"1h":3600};
   const P={pivotLen:8,baseBars:4,atrLen:14,impulse:1.1,minZ:0.12,maxZ:1.2,maxBlocks:6,inv:"Close",
            emaF:20,emaM:50,emaS:200,dSmooth:10,srLen:10,view:150,tick:0.1};
-  const $=id=>document.getElementById(id);
   const cv=$("obCv"),ctx=cv.getContext("2d");
   let C=[],lastAlert=0;
 
@@ -92,7 +141,6 @@
     const X=i=>pad.l+(i-s+0.5)*bw,Y=p=>pad.t+(hi-p)/pr*(H-pad.t-pad.b);
     ctx.font="10px sans-serif";ctx.lineWidth=1;
     for(let k=0;k<=6;k++){const p=lo+pr*k/6,y=Y(p);ctx.strokeStyle="#1b212c";ctx.beginPath();ctx.moveTo(pad.l,y);ctx.lineTo(W-pad.r,y);ctx.stroke();ctx.fillStyle="#7d8798";ctx.fillText(p.toFixed(1),W-pad.r+4,y+3);}
-    // order blocks
     R.blocks.forEach(ob=>{
       const x1=X(Math.max(ob.from,s))-bw/2,x2=W-pad.r;
       const col=ob.bull?"38,198,130":"239,83,80";
@@ -101,27 +149,21 @@
       ctx.strokeStyle="#ffeb3b";ctx.setLineDash([5,3]);ctx.beginPath();ctx.moveTo(x1,Y(ob.poc));ctx.lineTo(x2,Y(ob.poc));ctx.stroke();ctx.setLineDash([]);
       ctx.fillStyle=`rgb(${col})`;ctx.fillText(ob.bull?"BULLISH OB":"BEARISH OB",x1+3,Y(ob.top)+11);
     });
-    // EMA
     if($("obEma").checked){[[R.e1,"#00bcd4",1],[R.e2,"#ff9800",1],[R.e3,"#ffffff",2]].forEach(([a,col,w])=>{
       ctx.strokeStyle=col;ctx.lineWidth=w;ctx.beginPath();let st=false;
       for(let i=s;i<closed.length;i++){const x=X(i),y=Y(a[i]);if(!st){ctx.moveTo(x,y);st=true;}else ctx.lineTo(x,y);}
       ctx.stroke();});}
-    // candles
     view.forEach((c,k)=>{const i=s+k,col=c.c>=c.o?"#26a69a":"#ef5350";ctx.strokeStyle=col;ctx.fillStyle=col;ctx.lineWidth=1;
       ctx.beginPath();ctx.moveTo(X(i),Y(c.h));ctx.lineTo(X(i),Y(c.l));ctx.stroke();
       const yo=Y(c.o),yc=Y(c.c);ctx.fillRect(X(i)-cw/2,Math.min(yo,yc),cw,Math.max(1,Math.abs(yo-yc)));});
-    // swing S/R
     if($("obSR").checked)R.sr.forEach(q=>{if(q.i<s)return;
       ctx.fillStyle=q.hi?"#ef5350":"#76ff03";ctx.beginPath();ctx.arc(X(q.i),Y(q.price)+(q.hi?-6:6),3,0,7);ctx.fill();});
-    // signals
     R.sigs.forEach(g=>{if(g.i<s)return;const c=closed[g.i],x=X(g.i);
       ctx.fillStyle=g.buy?"#76ff03":"#ef5350";const y=g.buy?Y(c.l)+8:Y(c.h)-22;
       ctx.fillRect(x-14,y,28,14);ctx.fillStyle=g.buy?"#000":"#fff";ctx.font="bold 9px sans-serif";ctx.fillText(g.buy?"BUY":"SELL",x-11,y+10);ctx.font="10px sans-serif";});
-    // last price
     const lc=C[C.length-1];
     ctx.strokeStyle="#ef5350";ctx.lineWidth=1;ctx.setLineDash([2,3]);ctx.beginPath();ctx.moveTo(pad.l,Y(lc.c));ctx.lineTo(W-pad.r,Y(lc.c));ctx.stroke();ctx.setLineDash([]);
     $("obPrice").textContent=lc.c.toFixed(1);
-    // dashboard
     const n=closed.length-1,bull=R.e1[n]>R.e2[n]&&R.e2[n]>R.e3[n],bear=R.e1[n]<R.e2[n]&&R.e2[n]<R.e3[n];
     const dlt=lc.v*(lc.c-lc.o)/Math.max(lc.h-lc.l,P.tick),bv=(lc.v+dlt)/2,sv=(lc.v-dlt)/2,dp=lc.v>0?dlt/lc.v*100:0;
     const f=x=>Math.abs(x)>=1e6?(x/1e6).toFixed(2)+"M":Math.abs(x)>=1e3?(x/1e3).toFixed(1)+"K":x.toFixed(0);
@@ -131,7 +173,6 @@
       `<span>Delta%: <b style="color:${dlt>=0?"#76ff03":"#ef5350"}">${dp.toFixed(2)}%</b></span>`+
       `<span>Cum Delta: <b style="color:${R.cum>=0?"#76ff03":"#ef5350"}">${f(R.cum)}</b></span>`+
       `<span>Blocks: <b style="color:#ffeb3b">${R.blocks.length}</b></span>`;
-    // alert on fresh signal
     const g=R.sigs[R.sigs.length-1];
     if(g&&g.i===n&&closed[n].t!==lastAlert){lastAlert=closed[n].t;
       const a=$("obAlert");a.style.display="block";a.style.background=g.buy?"#1b5e20":"#b71c1c";
@@ -140,22 +181,127 @@
   }
 
   async function load(full){
-    const tf=$("obTf").value,sec=SEC[tf],end=Math.floor(Date.now()/1000),cnt=full?500:5;
     try{
-      const r=await fetch(`${API}?resolution=${tf}&symbol=${SYMBOL}&start=${end-sec*cnt}&end=${end}`);
-      const j=await r.json();
-      const arr=(j.result||[]).map(x=>({t:x.time,o:+x.open,h:+x.high,l:+x.low,c:+x.close,v:+x.volume})).sort((a,b)=>a.t-b.t);
-      if(full||!C.length)C=arr;
-      else arr.forEach(c=>{const i=C.findIndex(k=>k.t===c.t);if(i>=0)C[i]=c;else if(c.t>C[C.length-1].t)C.push(c);});
+      const arr=await fetchCandles($("obTf").value,full?500:5);
+      if(full||!C.length)C=arr;else merge(C,arr);
+      $("obErr").textContent="";
       draw();
-    }catch(e){console.error("OB load",e);}
+    }catch(e){$("obErr").textContent="Data load error: "+e.message;}
   }
   $("obTf").addEventListener("change",()=>{lastAlert=0;load(true);});
   ["obEma","obTrend","obDelta","obSR"].forEach(id=>$(id).addEventListener("change",draw));
   window.addEventListener("resize",draw);
   load(true);
-  setInterval(()=>load(false),1000);   // har 1 second
-  setInterval(()=>load(true),60000);   // har 1 minute full refresh
+  setInterval(()=>load(false),1000);
+  setInterval(()=>load(true),60000);
+})();
+
+/* ================= RVP x4 ================= */
+(function(){
+  const POC_COL=["#ffffff","#2962ff","#ff9800","#9c27b0"];
+  const UP="rgba(38,198,218,.55)",DN="rgba(240,98,146,.55)",UPVA="rgba(38,198,218,.9)",DNVA="rgba(240,98,146,.9)";
+  let candles=[];
+  const cv=$("rvpCanvas"),ctx=cv.getContext("2d");
+
+  function profile(n,rowsWanted){
+    const w=candles.slice(-n);if(w.length<2)return null;
+    let hi=-Infinity,lo=Infinity;
+    w.forEach(c=>{hi=Math.max(hi,c.h);lo=Math.min(lo,c.l);});
+    const rows=Math.max(1,rowsWanted),step=(hi-lo)/rows||0.01;
+    const up=new Array(rows).fill(0),dn=new Array(rows).fill(0);
+    w.forEach(c=>{
+      const isUp=c.c>=c.o;
+      const r1=Math.max(0,Math.min(rows-1,Math.floor((c.l-lo)/step)));
+      const r2=Math.max(0,Math.min(rows-1,Math.floor((c.h-lo)/step)));
+      for(let r=r1;r<=r2;r++){
+        let share=c.v;
+        if(c.h>c.l){const rb=lo+r*step,rt=rb+step;share=c.v*Math.max(0,Math.min(c.h,rt)-Math.max(c.l,rb))/(c.h-c.l);}
+        if(isUp)up[r]+=share;else dn[r]+=share;
+      }
+    });
+    const tot=up.map((u,i)=>u+dn[i]);
+    const total=tot.reduce((a,b)=>a+b,0);
+    const poc=tot.indexOf(Math.max(...tot));
+    let l=poc,h=poc,acc=tot[poc];
+    const target=total*(+$("rvpVA").value)/100;
+    while(acc<target&&(l>0||h<rows-1)){
+      const a=h<rows-1?tot[h+1]:-1,b=l>0?tot[l-1]:-1;
+      if(a>=b){h++;acc+=a;}else{l--;acc+=b;}
+    }
+    return{up,dn,tot,lo,hi,step,rows,poc,vaLo:l,vaHi:h,n:w.length};
+  }
+
+  function draw(){
+    if(candles.length<2)return;
+    const dpr=window.devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;
+    cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
+    const lens=[1,2,3,4].filter(i=>$("rvpOn"+i).checked).map(i=>+$("rvpLen"+i).value);
+    const show=Math.min(candles.length,Math.max(100,...lens));
+    const view=candles.slice(-show);
+    const pad={l:6,r:62,t:8,b:8};
+    let hi=-Infinity,lo=Infinity;view.forEach(c=>{hi=Math.max(hi,c.h);lo=Math.min(lo,c.l);});
+    const pr=hi-lo||1;
+    const X=i=>pad.l+(i+0.5)*(W-pad.l-pad.r)/view.length;
+    const Y=p=>pad.t+(hi-p)/pr*(H-pad.t-pad.b);
+    const cw=Math.max(1,(W-pad.l-pad.r)/view.length*0.7);
+    ctx.font="10px sans-serif";ctx.lineWidth=1;
+    for(let k=0;k<=6;k++){const p=lo+pr*k/6,y=Y(p);ctx.strokeStyle="#1b212c";ctx.beginPath();ctx.moveTo(pad.l,y);ctx.lineTo(W-pad.r,y);ctx.stroke();ctx.fillStyle="#7d8798";ctx.fillText(p.toFixed(1),W-pad.r+4,y+3);}
+    view.forEach((c,i)=>{
+      const col=c.c>=c.o?"#26a69a":"#ef5350";ctx.strokeStyle=col;ctx.fillStyle=col;
+      ctx.beginPath();ctx.moveTo(X(i),Y(c.h));ctx.lineTo(X(i),Y(c.l));ctx.stroke();
+      const yo=Y(c.o),yc=Y(c.c);ctx.fillRect(X(i)-cw/2,Math.min(yo,yc),cw,Math.max(1,Math.abs(yo-yc)));
+    });
+    const mode=$("rvpMode").value,rowsW=+$("rvpRows").value;
+    const nOn=lens.length||1,rows=Math.min(rowsW,Math.floor(240/nOn));
+    [1,2,3,4].forEach(i=>{
+      if(!$("rvpOn"+i).checked)return;
+      const Pf=profile(Math.min(+$("rvpLen"+i).value,candles.length),rows);if(!Pf)return;
+      const startIdx=Math.max(0,view.length-Pf.n);
+      const xL=X(startIdx)-cw/2,xR=W-pad.r,maxLen=(xR-xL)*0.30;
+      let mx=0;
+      for(let r=0;r<Pf.rows;r++)mx=Math.max(mx,mode==="Delta"?Math.abs(Pf.up[r]-Pf.dn[r]):Pf.tot[r]);
+      if(mx>0)for(let r=0;r<Pf.rows;r++){
+        const yT=Y(Pf.lo+(r+1)*Pf.step),yB=Y(Pf.lo+r*Pf.step),hh=Math.max(1,yB-yT-0.5);
+        const inVA=r>=Pf.vaLo&&r<=Pf.vaHi,u=Pf.up[r],d=Pf.dn[r];
+        const cU=inVA?UPVA:UP,cD=inVA?DNVA:DN;
+        if(mode==="Up/Down"){
+          const a=u/mx*maxLen,b=(u+d)/mx*maxLen;
+          ctx.fillStyle=cU;ctx.fillRect(xL,yT,a,hh);
+          ctx.fillStyle=cD;ctx.fillRect(xL+a,yT,b-a,hh);
+        }else if(mode==="Total"){
+          ctx.fillStyle=cU;ctx.fillRect(xL,yT,(u+d)/mx*maxLen,hh);
+        }else{
+          ctx.fillStyle=u>=d?cU:cD;ctx.fillRect(xL,yT,Math.abs(u-d)/mx*maxLen,hh);
+        }
+      }
+      const pocP=Pf.lo+(Pf.poc+0.5)*Pf.step,vah=Pf.lo+(Pf.vaHi+1)*Pf.step,val=Pf.lo+Pf.vaLo*Pf.step;
+      ctx.lineWidth=2;ctx.strokeStyle=POC_COL[i-1];
+      ctx.beginPath();ctx.moveTo(xL,Y(pocP));ctx.lineTo(xR,Y(pocP));ctx.stroke();
+      ctx.lineWidth=1;ctx.setLineDash([4,3]);ctx.strokeStyle="#8a93a3";
+      [vah,val].forEach(p=>{ctx.beginPath();ctx.moveTo(xL,Y(p));ctx.lineTo(xR,Y(p));ctx.stroke();});
+      ctx.setLineDash([]);
+      ctx.fillStyle=POC_COL[i-1];ctx.fillText("POC"+i+" "+pocP.toFixed(1),xR+4,Y(pocP)-2);
+    });
+    const last=view[view.length-1].c;
+    ctx.strokeStyle="#ef5350";ctx.setLineDash([2,3]);ctx.beginPath();ctx.moveTo(pad.l,Y(last));ctx.lineTo(W-pad.r,Y(last));ctx.stroke();ctx.setLineDash([]);
+    $("rvpPrice").textContent=last.toFixed(1);
+  }
+
+  async function load(full){
+    try{
+      const arr=await fetchCandles($("rvpTf").value,full?600:5);
+      if(full||!candles.length)candles=arr;else merge(candles,arr);
+      $("rvpErr").textContent="";
+      draw();
+    }catch(e){$("rvpErr").textContent="Data load error: "+e.message;}
+  }
+  $("rvpTf").addEventListener("change",()=>load(true));
+  ["rvpOn1","rvpOn2","rvpOn3","rvpOn4","rvpLen1","rvpLen2","rvpLen3","rvpLen4","rvpRows","rvpVA","rvpMode"].forEach(id=>$(id).addEventListener("input",draw));
+  window.addEventListener("resize",draw);
+  load(true);
+  setInterval(()=>load(false),1000);
+  setInterval(()=>load(true),60000);
 })();
 </script>
-<!-- ===== end Order Flow PRO ===== -->
+</body>
+</html>
