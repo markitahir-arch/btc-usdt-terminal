@@ -38,7 +38,7 @@
   </div>
   <div id="obDash" style="display:flex;flex-wrap:wrap;gap:12px;font-size:12px;margin-bottom:6px"></div>
   <div id="obAlert" style="display:none;padding:6px 10px;border-radius:6px;font-weight:bold;margin-bottom:6px"></div>
-  <div class="cw"><canvas id="obCv" style="width:100%;height:460px;display:block;touch-action:pan-y"></canvas><div class="ax"></div></div>
+  <div class="cw"><canvas id="obCv" style="width:100%;height:70vh;display:block;touch-action:pan-y"></canvas><div class="ax"></div></div>
   <div id="obErr" style="color:#ef5350;font-size:11px"></div>
 </section>
 
@@ -57,7 +57,7 @@
     <span><button data-z="in">＋</button> <button data-z="out">－</button> <button data-z="auto">Auto</button></span>
     <span id="rvpPrice" style="margin-left:auto;font-weight:bold"></span>
   </div>
-  <div class="cw"><canvas id="rvpCanvas" style="width:100%;height:420px;display:block;touch-action:pan-y"></canvas><div class="ax"></div></div>
+  <div class="cw"><canvas id="rvpCanvas" style="width:100%;height:70vh;display:block;touch-action:pan-y"></canvas><div class="ax"></div></div>
   <div id="rvpErr" style="color:#ef5350;font-size:11px"></div>
 </section>
 
@@ -67,8 +67,10 @@ const API="https://api.india.delta.exchange/v2/history/candles";
 const SEC={"1m":60,"5m":300,"15m":900,"30m":1800,"1h":3600,"4h":14400,"1d":86400};
 const $=id=>document.getElementById(id);
 const AXW=62,tzo={timeZone:"Asia/Kolkata"};
-const fT=t=>new Date(t*1000).toLocaleTimeString("en-GB",{...tzo,hour:"2-digit",minute:"2-digit",hour12:false});
-const fD=t=>new Date(t*1000).toLocaleDateString("en-GB",{...tzo,day:"2-digit",month:"short"});
+let ACT=1;                       /* kaun sa tab khula hai */
+const F1=new Intl.DateTimeFormat("en-GB",{...tzo,hour:"2-digit",minute:"2-digit",hour12:false});
+const F2=new Intl.DateTimeFormat("en-GB",{...tzo,day:"2-digit",month:"short"});
+const fT=t=>F1.format(t*1000),fD=t=>F2.format(t*1000);
 const nice=x=>{const p=10**Math.floor(Math.log10(x)),f=x/p;return(f<1.5?1:f<3?2:f<7?5:10)*p};
 function cd(s){const r=s-Math.floor(Date.now()/1000)%s,h=Math.floor(r/3600),m=Math.floor(r%3600/60),x=r%60,p=v=>String(v).padStart(2,"0");return h?`${p(h)}:${p(m)}:${p(x)}`:`${p(m)}:${p(x)}`}
 
@@ -115,7 +117,7 @@ function mkView(cv,def,getN,inv){
 
 /* ===== shared drawing: grid, volume bars, time axis ===== */
 function base(cv,C,V,tfs){
-  const ctx=cv.getContext("2d"),d=devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;
+  const ctx=cv.getContext("2d"),d=Math.min(devicePixelRatio||1,2),W=cv.clientWidth,H=cv.clientHeight;
   if(cv.width!==Math.round(W*d)||cv.height!==Math.round(H*d)){cv.width=Math.round(W*d);cv.height=Math.round(H*d)}
   ctx.setTransform(d,0,0,d,0,0);ctx.clearRect(0,0,W,H);
   V.clamp(C.length);
@@ -153,7 +155,7 @@ function tag(G,L){const{ctx,Y,xr,pad,H}=G,col=L.c>=L.o?"#26a69a":"#ef5350",y=Y(L
   const P={pivotLen:8,baseBars:4,atrLen:14,impulse:1.1,minZ:0.12,maxZ:1.2,maxBlocks:6,inv:"Close",
            emaF:20,emaM:50,emaS:200,dSmooth:10,srLen:10,tick:0.1};
   const cv=$("obCv");
-  let C=[],lastAlert=0,RS=null,ck="",dirty=true,busy=false;
+  let C=[],lastAlert=0,RS=null,ck="",dirty=true,busy=false,tk=0;
   const inv=()=>dirty=true,V=mkView(cv,150,()=>C.length,inv);
   LOOP.push(()=>{if(dirty){dirty=false;draw()}});
 
@@ -267,22 +269,24 @@ function tag(G,L){const{ctx,Y,xr,pad,H}=G,col=L.c>=L.o?"#26a69a":"#ef5350",y=Y(L
     }catch(e){$("obErr").textContent="Data load error: "+e.message;}
     finally{busy=false;}
   }
+  window.refreshOB=()=>load(true);
   $("obTf").addEventListener("change",()=>{lastAlert=0;C=[];ck="";load(true);});
   ["obEma","obTrend","obDelta","obSR"].forEach(id=>$(id).addEventListener("change",inv));
-  document.addEventListener("visibilitychange",()=>{if(!document.hidden)load(true)});
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden&&ACT===1)load(true)});
   load(true);
-  setInterval(()=>load(false),1000);
+  /* khula tab: har 1s | chhupa tab: har 5s (alert ke liye) */
+  setInterval(()=>{tk++;if(ACT===1||tk%5===0)load(false)},1000);
 })();
 
 /* ================= RVP x4 ================= */
 (function(){
   const POC_COL=["#ffffff","#2962ff","#ff9800","#9c27b0"];
   const UP="rgba(38,198,218,.55)",DN="rgba(240,98,146,.55)",UPVA="rgba(38,198,218,.9)",DNVA="rgba(240,98,146,.9)";
-  let candles=[],dirty=true,busy=false;
+  let candles=[],dirty=true,busy=false,tk=0;
   const cv=$("rvpCanvas"),inv=()=>dirty=true,V=mkView(cv,300,()=>candles.length,inv);
   LOOP.push(()=>{if(dirty){dirty=false;draw()}});
 
-  function profile(n,rowsWanted){
+  function calc(n,rowsWanted){
     const w=candles.slice(-n);if(w.length<2)return null;
     let hi=-Infinity,lo=Infinity;
     w.forEach(c=>{hi=Math.max(hi,c.h);lo=Math.min(lo,c.l);});
@@ -309,6 +313,14 @@ function tag(G,L){const{ctx,Y,xr,pad,H}=G,col=L.c>=L.o?"#26a69a":"#ef5350",y=Y(L
     }
     return{up,dn,tot,lo,hi,step,rows,poc,vaLo:l,vaHi:h,n:w.length};
   }
+  /* cache: pan/zoom karte waqt profile dobara nahi banta */
+  const PC={};
+  function profile(i,n,rows){
+    const L=candles[candles.length-1];
+    const key=[candles.length,L.t,L.c,L.h,L.l,L.v,n,rows,$("rvpVA").value].join("|");
+    if(PC[i]&&PC[i].key===key)return PC[i].v;
+    const v=calc(n,rows);PC[i]={key,v};return v;
+  }
 
   function draw(){
     if(candles.length<2||!cv.clientWidth)return;
@@ -319,7 +331,7 @@ function tag(G,L){const{ctx,Y,xr,pad,H}=G,col=L.c>=L.o?"#26a69a":"#ef5350",y=Y(L
     const nOn=lens.length||1,rows=Math.min(rowsW,Math.floor(240/nOn));
     [1,2,3,4].forEach(i=>{
       if(!$("rvpOn"+i).checked)return;
-      const Pf=profile(Math.min(+$("rvpLen"+i).value,candles.length),rows);if(!Pf)return;
+      const Pf=profile(i,Math.min(+$("rvpLen"+i).value,candles.length),rows);if(!Pf)return;
       const xL=Math.max(pad.l,X(candles.length-Pf.n)-cw/2),xR=Math.min(G.xr,X(candles.length-1)+bw/2);
       if(xR-xL<20)return;
       const maxLen=(xR-xL)*0.30;
@@ -362,19 +374,22 @@ function tag(G,L){const{ctx,Y,xr,pad,H}=G,col=L.c>=L.o?"#26a69a":"#ef5350",y=Y(L
     }catch(e){$("rvpErr").textContent="Data load error: "+e.message;}
     finally{busy=false;}
   }
+  window.refreshRVP=()=>load(true);
   $("rvpTf").addEventListener("change",()=>{candles=[];load(true);});
   ["rvpOn1","rvpOn2","rvpOn3","rvpOn4","rvpLen1","rvpLen2","rvpLen3","rvpLen4","rvpRows","rvpVA","rvpMode"].forEach(id=>$(id).addEventListener("input",inv));
-  document.addEventListener("visibilitychange",()=>{if(!document.hidden)load(true)});
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden&&ACT===2)load(true)});
   load(true);
-  setInterval(()=>load(false),1000);
+  setInterval(()=>{tk++;if(ACT===2||tk%5===0)load(false)},1000);
 })();
 
 /* ===== Tabs: dono chart alag-alag panel me ===== */
 const secs=[$("obCv").closest("section"),$("rvpCanvas").closest("section")];
 [1,2].forEach(n=>$("tab"+n).onclick=()=>{
+  ACT=n;
   secs.forEach((s,i)=>s.classList.toggle("hid",i!==n-1));
   [1,2].forEach(k=>$("tab"+k).className=k===n?"on":"");
   window.dispatchEvent(new Event("resize"));
+  (n===1?window.refreshOB:window.refreshRVP)();
 });
 </script>
 </body>
