@@ -6,10 +6,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BTC Terminal - Order Flow PRO + RVP x4</title>
 <style>
-  body{margin:0;background:#06080d;color:#cfd6e4;font-family:sans-serif;padding:8px}
+  body{margin:0;background:#06080d;color:#cfd6e4;font-family:-apple-system,Segoe UI,Roboto,sans-serif;padding:8px}
   h2{font-size:15px;margin:6px 4px;color:#ffeb3b}
   select,input{background:#141a24;color:#cfd6e4;border:1px solid #2a3344;border-radius:4px}
   label{white-space:nowrap}
+  button{background:#2a2e39;color:#d1d4dc;border:0;border-radius:4px;padding:4px 9px;font-size:12px}
+  .cw{position:relative}
+  .ax{position:absolute;right:0;top:0;bottom:20px;width:62px;touch-action:none}
 </style>
 </head>
 <body>
@@ -20,16 +23,17 @@
 <section style="margin:12px 0;background:#0b0e14;border-radius:10px;padding:8px">
   <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;margin-bottom:6px">
     <b style="color:#ffeb3b">BTC ORDER FLOW PRO</b>
-    <select id="obTf"><option>1m</option><option>5m</option><option>15m</option><option>1h</option></select>
+    <select id="obTf"><option>1m</option><option>5m</option><option>15m</option><option>30m</option><option>1h</option><option>4h</option><option>1d</option></select>
     <label><input type="checkbox" id="obEma" checked> EMA</label>
     <label><input type="checkbox" id="obTrend" checked> Trend filter</label>
     <label><input type="checkbox" id="obDelta" checked> Delta filter</label>
     <label><input type="checkbox" id="obSR" checked> Swing S/R</label>
+    <span><button data-z="in">＋</button> <button data-z="out">－</button> <button data-z="auto">Auto</button></span>
     <span id="obPrice" style="margin-left:auto;font-weight:bold"></span>
   </div>
   <div id="obDash" style="display:flex;flex-wrap:wrap;gap:12px;font-size:12px;margin-bottom:6px"></div>
   <div id="obAlert" style="display:none;padding:6px 10px;border-radius:6px;font-weight:bold;margin-bottom:6px"></div>
-  <canvas id="obCv" style="width:100%;height:460px;display:block"></canvas>
+  <div class="cw"><canvas id="obCv" style="width:100%;height:460px;display:block;touch-action:pan-y"></canvas><div class="ax"></div></div>
   <div id="obErr" style="color:#ef5350;font-size:11px"></div>
 </section>
 
@@ -37,7 +41,7 @@
 <section style="margin:12px 0;background:#0b0e14;border-radius:10px;padding:8px">
   <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;margin-bottom:6px">
     <b>RVP x4</b>
-    <select id="rvpTf"><option>1m</option><option>5m</option><option>15m</option></select>
+    <select id="rvpTf"><option>1m</option><option>5m</option><option>15m</option><option>30m</option><option>1h</option><option>4h</option><option>1d</option></select>
     <label><input type="checkbox" id="rvpOn1" checked> P1</label><input id="rvpLen1" type="number" value="100" style="width:55px">
     <label><input type="checkbox" id="rvpOn2"> P2</label><input id="rvpLen2" type="number" value="200" style="width:55px">
     <label><input type="checkbox" id="rvpOn3"> P3</label><input id="rvpLen3" type="number" value="300" style="width:55px">
@@ -45,17 +49,23 @@
     <label>Rows <input id="rvpRows" type="number" value="70" style="width:50px"></label>
     <label>VA% <input id="rvpVA" type="number" value="70" style="width:45px"></label>
     <select id="rvpMode"><option>Up/Down</option><option>Total</option><option>Delta</option></select>
+    <span><button data-z="in">＋</button> <button data-z="out">－</button> <button data-z="auto">Auto</button></span>
     <span id="rvpPrice" style="margin-left:auto;font-weight:bold"></span>
   </div>
-  <canvas id="rvpCanvas" style="width:100%;height:420px;display:block"></canvas>
+  <div class="cw"><canvas id="rvpCanvas" style="width:100%;height:420px;display:block;touch-action:pan-y"></canvas><div class="ax"></div></div>
   <div id="rvpErr" style="color:#ef5350;font-size:11px"></div>
 </section>
 
 <script>
-const SYMBOL="BTCUSD";   // symbol yahan badlo
+const SYMBOL="BTCUSD";
 const API="https://api.india.delta.exchange/v2/history/candles";
-const SEC={"1m":60,"5m":300,"15m":900,"1h":3600};
+const SEC={"1m":60,"5m":300,"15m":900,"30m":1800,"1h":3600,"4h":14400,"1d":86400};
 const $=id=>document.getElementById(id);
+const AXW=62,tzo={timeZone:"Asia/Kolkata"};
+const fT=t=>new Date(t*1000).toLocaleTimeString("en-GB",{...tzo,hour:"2-digit",minute:"2-digit",hour12:false});
+const fD=t=>new Date(t*1000).toLocaleDateString("en-GB",{...tzo,day:"2-digit",month:"short"});
+const nice=x=>{const p=10**Math.floor(Math.log10(x)),f=x/p;return(f<1.5?1:f<3?2:f<7?5:10)*p};
+function cd(s){const r=s-Math.floor(Date.now()/1000)%s,h=Math.floor(r/3600),m=Math.floor(r%3600/60),x=r%60,p=v=>String(v).padStart(2,"0");return h?`${p(h)}:${p(m)}:${p(x)}`:`${p(m)}:${p(x)}`}
 
 async function fetchCandles(tf,count){
   const sec=SEC[tf],end=Math.floor(Date.now()/1000);
@@ -64,16 +74,83 @@ async function fetchCandles(tf,count){
   return (j.result||[]).map(x=>({t:x.time,o:+x.open,h:+x.high,l:+x.low,c:+x.close,v:+x.volume})).sort((a,b)=>a.t-b.t);
 }
 function merge(C,arr){
-  arr.forEach(c=>{const i=C.findIndex(k=>k.t===c.t);if(i>=0)C[i]=c;else if(!C.length||c.t>C[C.length-1].t)C.push(c);});
+  arr.forEach(c=>{let i=C.length-1;while(i>=0&&C[i].t>c.t)i--;
+    if(i>=0&&C[i].t===c.t)C[i]=c;else C.splice(i+1,0,c);});
+  if(C.length>1500)C.splice(0,C.length-1500);
   return C;
 }
+
+/* ===== shared loop + zoom/pan ===== */
+const LOOP=[];(function f(){LOOP.forEach(g=>g());requestAnimationFrame(f)})();
+
+function mkView(cv,def,getN,inv){
+  const V={m:def,off:0,yz:1},P=new Map(),sec=cv.closest("section"),ax=cv.nextElementSibling;
+  let ld=0,ay=null;const cl=(v,a,b)=>Math.min(b,Math.max(a,v));
+  V.clamp=n=>{V.m=cl(V.m,15,Math.max(30,n));V.off=cl(V.off,0,Math.max(0,n-15));V.yz=cl(V.yz,.15,15)};
+  const dist=()=>{const a=[...P.values()];return Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y)};
+  cv.addEventListener("pointerdown",e=>{cv.setPointerCapture(e.pointerId);P.set(e.pointerId,{x:e.clientX,y:e.clientY});if(P.size==2)ld=dist()});
+  cv.addEventListener("pointermove",e=>{const p=P.get(e.pointerId);if(!p)return;
+    const dx=e.clientX-p.x;p.x=e.clientX;p.y=e.clientY;
+    if(P.size==2){const d=dist();if(ld)V.m*=ld/d;ld=d}else V.off+=dx*V.m/(cv.clientWidth-AXW);
+    V.clamp(getN());inv()});
+  const end=e=>{P.delete(e.pointerId);ld=0};
+  cv.addEventListener("pointerup",end);cv.addEventListener("pointercancel",end);
+  ax.addEventListener("pointerdown",e=>{ax.setPointerCapture(e.pointerId);ay=e.clientY});
+  ax.addEventListener("pointermove",e=>{if(ay===null)return;V.yz*=Math.exp((e.clientY-ay)*.006);ay=e.clientY;V.clamp(getN());inv()});
+  ax.addEventListener("pointerup",()=>ay=null);ax.addEventListener("pointercancel",()=>ay=null);
+  ax.addEventListener("dblclick",()=>{V.yz=1;inv()});
+  cv.addEventListener("wheel",e=>{e.preventDefault();V.m*=Math.exp(e.deltaY*.0015);V.clamp(getN());inv()},{passive:false});
+  ax.addEventListener("wheel",e=>{e.preventDefault();V.yz*=Math.exp(-e.deltaY*.0015);V.clamp(getN());inv()},{passive:false});
+  sec.querySelectorAll("[data-z]").forEach(b=>b.onclick=()=>{
+    const z=b.dataset.z;if(z==="in")V.m/=1.25;else if(z==="out")V.m*=1.25;else{V.m=def;V.off=0;V.yz=1}
+    V.clamp(getN());inv()});
+  window.addEventListener("resize",inv);
+  return V;
+}
+
+/* ===== shared drawing: grid, volume bars, time axis ===== */
+function base(cv,C,V,tfs){
+  const ctx=cv.getContext("2d"),d=devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;
+  if(cv.width!==Math.round(W*d)||cv.height!==Math.round(H*d)){cv.width=Math.round(W*d);cv.height=Math.round(H*d)}
+  ctx.setTransform(d,0,0,d,0,0);ctx.clearRect(0,0,W,H);
+  V.clamp(C.length);
+  const m=Math.round(V.m),e=C.length-Math.round(V.off),s=Math.max(0,e-m),view=C.slice(s,e);
+  const pad={l:6,r:AXW,t:12,b:20},vh=(H-pad.t-pad.b)*.15,pb=H-pad.b-vh-6;
+  let hi=-1e18,lo=1e18,vm=1;
+  view.forEach(c=>{hi=Math.max(hi,c.h);lo=Math.min(lo,c.l);vm=Math.max(vm,c.v)});
+  const mid=(hi+lo)/2,hf=Math.max((hi-lo)/2*1.06,.5)*V.yz;hi=mid+hf;lo=mid-hf;
+  const bw=(W-pad.l-pad.r)/m,cw=Math.max(1,bw*.7),xr=W-pad.r;
+  const X=i=>xr-(e-i-.5)*bw,Y=p=>pad.t+(hi-p)/(hi-lo)*(pb-pad.t);
+  ctx.font="10px sans-serif";ctx.lineWidth=1;ctx.textAlign="left";
+  const st=nice((hi-lo)/6);
+  for(let p=Math.ceil(lo/st)*st;p<hi;p+=st){const y=Math.round(Y(p))+.5;
+    ctx.strokeStyle="#1b212c";ctx.beginPath();ctx.moveTo(pad.l,y);ctx.lineTo(xr,y);ctx.stroke();
+    ctx.fillStyle="#7d8798";ctx.fillText(p.toFixed(st<1?2:0),xr+4,y+3);}
+  const k=Math.max(1,Math.ceil(80/bw));ctx.textAlign="center";ctx.fillStyle="#7d8798";
+  for(let i=s;i<e;i++){if(Math.round(C[i].t/tfs)%k)continue;ctx.fillText(tfs>=86400?fD(C[i].t):fT(C[i].t),X(i),H-6);}
+  view.forEach((c,j)=>{const h=c.v/vm*vh;ctx.fillStyle=c.c>=c.o?"rgba(38,166,154,.35)":"rgba(239,83,80,.35)";
+    ctx.fillRect(X(s+j)-cw/2,H-pad.b-h,cw,h);});
+  ctx.textAlign="left";
+  return{ctx,W,H,s,e,view,pad,xr,bw,cw,X,Y,tfs};
+}
+function drawC(G){const{ctx,view,s,X,Y,cw}=G;
+  view.forEach((c,j)=>{const x=X(s+j),col=c.c>=c.o?"#26a69a":"#ef5350";
+    ctx.strokeStyle=ctx.fillStyle=col;ctx.lineWidth=1;
+    ctx.beginPath();ctx.moveTo(x,Y(c.h));ctx.lineTo(x,Y(c.l));ctx.stroke();
+    const a=Y(c.o),b=Y(c.c);ctx.fillRect(x-cw/2,Math.min(a,b),cw,Math.max(1,Math.abs(a-b)));});}
+function tag(G,L){const{ctx,Y,xr,pad,H}=G,col=L.c>=L.o?"#26a69a":"#ef5350",y=Y(L.c);
+  ctx.strokeStyle=col;ctx.lineWidth=1;ctx.setLineDash([3,3]);ctx.beginPath();ctx.moveTo(pad.l,y);ctx.lineTo(xr,y);ctx.stroke();ctx.setLineDash([]);
+  const yy=Math.min(Math.max(y,pad.t+15),H-pad.b-15);ctx.fillStyle=col;ctx.fillRect(xr,yy-15,AXW,30);
+  ctx.fillStyle="#fff";ctx.font="bold 10px sans-serif";ctx.fillText(L.c.toFixed(1),xr+4,yy-3);ctx.fillText(cd(G.tfs),xr+4,yy+10);ctx.font="10px sans-serif";}
 
 /* ================= ORDER FLOW PRO ================= */
 (function(){
   const P={pivotLen:8,baseBars:4,atrLen:14,impulse:1.1,minZ:0.12,maxZ:1.2,maxBlocks:6,inv:"Close",
-           emaF:20,emaM:50,emaS:200,dSmooth:10,srLen:10,view:150,tick:0.1};
-  const cv=$("obCv"),ctx=cv.getContext("2d");
-  let C=[],lastAlert=0;
+           emaF:20,emaM:50,emaS:200,dSmooth:10,srLen:10,tick:0.1};
+  const cv=$("obCv");
+  let C=[],lastAlert=0,RS=null,ck="",dirty=true,busy=false;
+  const inv=()=>dirty=true,V=mkView(cv,150,()=>C.length,inv);
+  LOOP.push(()=>{if(dirty){dirty=false;draw()}});
 
   function ema(a,n){const k=2/(n+1),r=[];let p=0;for(let i=0;i<a.length;i++){p=i?a[i]*k+p*(1-k):a[0];r.push(p);}return r;}
   function atr(c,n){const r=[];let p=0;for(let i=0;i<c.length;i++){
@@ -89,7 +166,7 @@ function merge(C,arr){
     const e1=ema(cl.map(x=>x.c),P.emaF),e2=ema(cl.map(x=>x.c),P.emaM),e3=ema(cl.map(x=>x.c),P.emaS);
     const dl=cl.map(x=>x.v*(x.c-x.o)/Math.max(x.h-x.l,P.tick));
     const dm=ema(dl,P.dSmooth);
-    const blocks=[],sigs=[];
+    const blocks=[],sigs=[],useT=$("obTrend").checked,useD=$("obDelta").checked;
     function mk(bull,t){
       const p=t-L;let top=-Infinity,bot=Infinity,mv=-1,poc=0;
       for(let i=L;i<L+P.baseBars;i++){const x=cl[t-i];if(!x)continue;
@@ -109,7 +186,6 @@ function merge(C,arr){
       if(bearI){blocks.push(mk(false,t));if(blocks.length>P.maxBlocks)blocks.shift();}
       const bT=e1[t]>e2[t]&&e2[t]>e3[t],sT=e1[t]<e2[t]&&e2[t]<e3[t];
       const dB=dl[t]>0&&dm[t]>0,dS=dl[t]<0&&dm[t]<0;
-      const useT=$("obTrend").checked,useD=$("obDelta").checked;
       const c=cl[t].c,pc=cl[t-1].c;
       for(let b=blocks.length-1;b>=0;b--){
         const ob=blocks[b];
@@ -123,7 +199,7 @@ function merge(C,arr){
         if(br)blocks.splice(b,1);
       }
     }
-    const sr=[];const S=P.srLen;
+    const sr=[],S=P.srLen;
     for(let p=S;p<n-S;p++){
       if(isPiv(cl,p,S,true))sr.push({i:p,hi:1,price:cl[p].h});
       if(isPiv(cl,p,S,false))sr.push({i:p,hi:0,price:cl[p].l});}
@@ -132,38 +208,30 @@ function merge(C,arr){
 
   function draw(){
     if(C.length<60)return;
-    const closed=C.slice(0,-1),R=analyze(closed);
-    const dpr=window.devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;
-    cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
-    const m=Math.min(P.view,C.length),s=C.length-m,view=C.slice(s);
-    const pad={l:6,r:62,t:14,b:14};
-    let hi=-Infinity,lo=Infinity;view.forEach(c=>{hi=Math.max(hi,c.h);lo=Math.min(lo,c.l);});
-    const pr=hi-lo||1,bw=(W-pad.l-pad.r)/m,cw=Math.max(1,bw*0.7);
-    const X=i=>pad.l+(i-s+0.5)*bw,Y=p=>pad.t+(hi-p)/pr*(H-pad.t-pad.b);
-    ctx.font="10px sans-serif";ctx.lineWidth=1;
-    for(let k=0;k<=6;k++){const p=lo+pr*k/6,y=Y(p);ctx.strokeStyle="#1b212c";ctx.beginPath();ctx.moveTo(pad.l,y);ctx.lineTo(W-pad.r,y);ctx.stroke();ctx.fillStyle="#7d8798";ctx.fillText(p.toFixed(1),W-pad.r+4,y+3);}
+    const closed=C.slice(0,-1);
+    const key=C.length+"|"+closed[closed.length-1].t+"|"+$("obTrend").checked+$("obDelta").checked;
+    if(key!==ck){ck=key;RS=analyze(closed);}
+    const R=RS,G=base(cv,C,V,SEC[$("obTf").value]),{ctx,s,e,X,Y,bw,pad,W}=G;
     R.blocks.forEach(ob=>{
-      const x1=X(Math.max(ob.from,s))-bw/2,x2=W-pad.r;
+      const x1=Math.max(pad.l,X(Math.max(ob.from,s))-bw/2),x2=G.xr;if(x2<=x1)return;
       const col=ob.bull?"38,198,130":"239,83,80";
       ctx.fillStyle=`rgba(${col},.18)`;ctx.fillRect(x1,Y(ob.top),x2-x1,Y(ob.bot)-Y(ob.top));
       ctx.strokeStyle=`rgba(${col},.8)`;ctx.lineWidth=1.5;ctx.strokeRect(x1,Y(ob.top),x2-x1,Y(ob.bot)-Y(ob.top));
-      ctx.strokeStyle="#ffeb3b";ctx.setLineDash([5,3]);ctx.beginPath();ctx.moveTo(x1,Y(ob.poc));ctx.lineTo(x2,Y(ob.poc));ctx.stroke();ctx.setLineDash([]);
+      ctx.strokeStyle="#ffeb3b";ctx.lineWidth=1;ctx.setLineDash([5,3]);ctx.beginPath();ctx.moveTo(x1,Y(ob.poc));ctx.lineTo(x2,Y(ob.poc));ctx.stroke();ctx.setLineDash([]);
       ctx.fillStyle=`rgb(${col})`;ctx.fillText(ob.bull?"BULLISH OB":"BEARISH OB",x1+3,Y(ob.top)+11);
     });
     if($("obEma").checked){[[R.e1,"#00bcd4",1],[R.e2,"#ff9800",1],[R.e3,"#ffffff",2]].forEach(([a,col,w])=>{
       ctx.strokeStyle=col;ctx.lineWidth=w;ctx.beginPath();let st=false;
-      for(let i=s;i<closed.length;i++){const x=X(i),y=Y(a[i]);if(!st){ctx.moveTo(x,y);st=true;}else ctx.lineTo(x,y);}
+      for(let i=s;i<Math.min(e,closed.length);i++){const x=X(i),y=Y(a[i]);if(!st){ctx.moveTo(x,y);st=true;}else ctx.lineTo(x,y);}
       ctx.stroke();});}
-    view.forEach((c,k)=>{const i=s+k,col=c.c>=c.o?"#26a69a":"#ef5350";ctx.strokeStyle=col;ctx.fillStyle=col;ctx.lineWidth=1;
-      ctx.beginPath();ctx.moveTo(X(i),Y(c.h));ctx.lineTo(X(i),Y(c.l));ctx.stroke();
-      const yo=Y(c.o),yc=Y(c.c);ctx.fillRect(X(i)-cw/2,Math.min(yo,yc),cw,Math.max(1,Math.abs(yo-yc)));});
-    if($("obSR").checked)R.sr.forEach(q=>{if(q.i<s)return;
+    drawC(G);
+    if($("obSR").checked)R.sr.forEach(q=>{if(q.i<s||q.i>=e)return;
       ctx.fillStyle=q.hi?"#ef5350":"#76ff03";ctx.beginPath();ctx.arc(X(q.i),Y(q.price)+(q.hi?-6:6),3,0,7);ctx.fill();});
-    R.sigs.forEach(g=>{if(g.i<s)return;const c=closed[g.i],x=X(g.i);
-      ctx.fillStyle=g.buy?"#76ff03":"#ef5350";const y=g.buy?Y(c.l)+8:Y(c.h)-22;
-      ctx.fillRect(x-14,y,28,14);ctx.fillStyle=g.buy?"#000":"#fff";ctx.font="bold 9px sans-serif";ctx.fillText(g.buy?"BUY":"SELL",x-11,y+10);ctx.font="10px sans-serif";});
+    R.sigs.forEach(sg=>{if(sg.i<s||sg.i>=e)return;const c=closed[sg.i],x=X(sg.i);
+      ctx.fillStyle=sg.buy?"#76ff03":"#ef5350";const y=sg.buy?Y(c.l)+8:Y(c.h)-22;
+      ctx.fillRect(x-14,y,28,14);ctx.fillStyle=sg.buy?"#000":"#fff";ctx.font="bold 9px sans-serif";ctx.fillText(sg.buy?"BUY":"SELL",x-11,y+10);ctx.font="10px sans-serif";});
     const lc=C[C.length-1];
-    ctx.strokeStyle="#ef5350";ctx.lineWidth=1;ctx.setLineDash([2,3]);ctx.beginPath();ctx.moveTo(pad.l,Y(lc.c));ctx.lineTo(W-pad.r,Y(lc.c));ctx.stroke();ctx.setLineDash([]);
+    tag(G,lc);
     $("obPrice").textContent=lc.c.toFixed(1);
     const n=closed.length-1,bull=R.e1[n]>R.e2[n]&&R.e2[n]>R.e3[n],bear=R.e1[n]<R.e2[n]&&R.e2[n]<R.e3[n];
     const dlt=lc.v*(lc.c-lc.o)/Math.max(lc.h-lc.l,P.tick),bv=(lc.v+dlt)/2,sv=(lc.v-dlt)/2,dp=lc.v>0?dlt/lc.v*100:0;
@@ -174,35 +242,37 @@ function merge(C,arr){
       `<span>Delta%: <b style="color:${dlt>=0?"#76ff03":"#ef5350"}">${dp.toFixed(2)}%</b></span>`+
       `<span>Cum Delta: <b style="color:${R.cum>=0?"#76ff03":"#ef5350"}">${f(R.cum)}</b></span>`+
       `<span>Blocks: <b style="color:#ffeb3b">${R.blocks.length}</b></span>`;
-    const g=R.sigs[R.sigs.length-1];
-    if(g&&g.i===n&&closed[n].t!==lastAlert){lastAlert=closed[n].t;
-      const a=$("obAlert");a.style.display="block";a.style.background=g.buy?"#1b5e20":"#b71c1c";
-      a.textContent=g.buy?"BTC BUY: Bullish OB + Trend + Delta confirmation":"BTC SELL: Bearish OB + Trend + Delta confirmation";
+    const sg=R.sigs[R.sigs.length-1];
+    if(sg&&sg.i===n&&closed[n].t!==lastAlert){lastAlert=closed[n].t;
+      const a=$("obAlert");a.style.display="block";a.style.background=sg.buy?"#1b5e20":"#b71c1c";
+      a.textContent=sg.buy?"BTC BUY: Bullish OB + Trend + Delta confirmation":"BTC SELL: Bearish OB + Trend + Delta confirmation";
       if(navigator.vibrate)navigator.vibrate(300);}
   }
 
   async function load(full){
+    if(busy||(document.hidden&&!full))return;busy=true;const tf=$("obTf").value;
     try{
-      const arr=await fetchCandles($("obTf").value,full?500:5);
+      const arr=await fetchCandles(tf,full?500:5);
+      if(tf!==$("obTf").value)return;
       if(full||!C.length)C=arr;else merge(C,arr);
-      $("obErr").textContent="";
-      draw();
+      $("obErr").textContent="";inv();
     }catch(e){$("obErr").textContent="Data load error: "+e.message;}
+    finally{busy=false;}
   }
-  $("obTf").addEventListener("change",()=>{lastAlert=0;load(true);});
-  ["obEma","obTrend","obDelta","obSR"].forEach(id=>$(id).addEventListener("change",draw));
-  window.addEventListener("resize",draw);
+  $("obTf").addEventListener("change",()=>{lastAlert=0;C=[];ck="";load(true);});
+  ["obEma","obTrend","obDelta","obSR"].forEach(id=>$(id).addEventListener("change",inv));
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden)load(true)});
   load(true);
   setInterval(()=>load(false),1000);
-  setInterval(()=>load(true),60000);
 })();
 
 /* ================= RVP x4 ================= */
 (function(){
   const POC_COL=["#ffffff","#2962ff","#ff9800","#9c27b0"];
   const UP="rgba(38,198,218,.55)",DN="rgba(240,98,146,.55)",UPVA="rgba(38,198,218,.9)",DNVA="rgba(240,98,146,.9)";
-  let candles=[];
-  const cv=$("rvpCanvas"),ctx=cv.getContext("2d");
+  let candles=[],dirty=true,busy=false;
+  const cv=$("rvpCanvas"),inv=()=>dirty=true,V=mkView(cv,300,()=>candles.length,inv);
+  LOOP.push(()=>{if(dirty){dirty=false;draw()}});
 
   function profile(n,rowsWanted){
     const w=candles.slice(-n);if(w.length<2)return null;
@@ -234,31 +304,17 @@ function merge(C,arr){
 
   function draw(){
     if(candles.length<2)return;
-    const dpr=window.devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;
-    cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
+    const G=base(cv,candles,V,SEC[$("rvpTf").value]),{ctx,X,Y,bw,cw,pad}=G;
+    drawC(G);
     const lens=[1,2,3,4].filter(i=>$("rvpOn"+i).checked).map(i=>+$("rvpLen"+i).value);
-    const show=Math.min(candles.length,Math.max(100,...lens));
-    const view=candles.slice(-show);
-    const pad={l:6,r:62,t:8,b:8};
-    let hi=-Infinity,lo=Infinity;view.forEach(c=>{hi=Math.max(hi,c.h);lo=Math.min(lo,c.l);});
-    const pr=hi-lo||1;
-    const X=i=>pad.l+(i+0.5)*(W-pad.l-pad.r)/view.length;
-    const Y=p=>pad.t+(hi-p)/pr*(H-pad.t-pad.b);
-    const cw=Math.max(1,(W-pad.l-pad.r)/view.length*0.7);
-    ctx.font="10px sans-serif";ctx.lineWidth=1;
-    for(let k=0;k<=6;k++){const p=lo+pr*k/6,y=Y(p);ctx.strokeStyle="#1b212c";ctx.beginPath();ctx.moveTo(pad.l,y);ctx.lineTo(W-pad.r,y);ctx.stroke();ctx.fillStyle="#7d8798";ctx.fillText(p.toFixed(1),W-pad.r+4,y+3);}
-    view.forEach((c,i)=>{
-      const col=c.c>=c.o?"#26a69a":"#ef5350";ctx.strokeStyle=col;ctx.fillStyle=col;
-      ctx.beginPath();ctx.moveTo(X(i),Y(c.h));ctx.lineTo(X(i),Y(c.l));ctx.stroke();
-      const yo=Y(c.o),yc=Y(c.c);ctx.fillRect(X(i)-cw/2,Math.min(yo,yc),cw,Math.max(1,Math.abs(yo-yc)));
-    });
     const mode=$("rvpMode").value,rowsW=+$("rvpRows").value;
     const nOn=lens.length||1,rows=Math.min(rowsW,Math.floor(240/nOn));
     [1,2,3,4].forEach(i=>{
       if(!$("rvpOn"+i).checked)return;
       const Pf=profile(Math.min(+$("rvpLen"+i).value,candles.length),rows);if(!Pf)return;
-      const startIdx=Math.max(0,view.length-Pf.n);
-      const xL=X(startIdx)-cw/2,xR=W-pad.r,maxLen=(xR-xL)*0.30;
+      const xL=Math.max(pad.l,X(candles.length-Pf.n)-cw/2),xR=Math.min(G.xr,X(candles.length-1)+bw/2);
+      if(xR-xL<20)return;
+      const maxLen=(xR-xL)*0.30;
       let mx=0;
       for(let r=0;r<Pf.rows;r++)mx=Math.max(mx,mode==="Delta"?Math.abs(Pf.up[r]-Pf.dn[r]):Pf.tot[r]);
       if(mx>0)for(let r=0;r<Pf.rows;r++){
@@ -281,27 +337,28 @@ function merge(C,arr){
       ctx.lineWidth=1;ctx.setLineDash([4,3]);ctx.strokeStyle="#8a93a3";
       [vah,val].forEach(p=>{ctx.beginPath();ctx.moveTo(xL,Y(p));ctx.lineTo(xR,Y(p));ctx.stroke();});
       ctx.setLineDash([]);
-      ctx.fillStyle=POC_COL[i-1];ctx.fillText("POC"+i+" "+pocP.toFixed(1),xR+4,Y(pocP)-2);
+      ctx.fillStyle=POC_COL[i-1];ctx.fillText("POC"+i+" "+pocP.toFixed(1),Math.max(pad.l,xR-92),Y(pocP)-3);
     });
-    const last=view[view.length-1].c;
-    ctx.strokeStyle="#ef5350";ctx.setLineDash([2,3]);ctx.beginPath();ctx.moveTo(pad.l,Y(last));ctx.lineTo(W-pad.r,Y(last));ctx.stroke();ctx.setLineDash([]);
-    $("rvpPrice").textContent=last.toFixed(1);
+    const L=candles[candles.length-1];
+    tag(G,L);
+    $("rvpPrice").textContent=L.c.toFixed(1);
   }
 
   async function load(full){
+    if(busy||(document.hidden&&!full))return;busy=true;const tf=$("rvpTf").value;
     try{
-      const arr=await fetchCandles($("rvpTf").value,full?600:5);
+      const arr=await fetchCandles(tf,full?600:5);
+      if(tf!==$("rvpTf").value)return;
       if(full||!candles.length)candles=arr;else merge(candles,arr);
-      $("rvpErr").textContent="";
-      draw();
+      $("rvpErr").textContent="";inv();
     }catch(e){$("rvpErr").textContent="Data load error: "+e.message;}
+    finally{busy=false;}
   }
-  $("rvpTf").addEventListener("change",()=>load(true));
-  ["rvpOn1","rvpOn2","rvpOn3","rvpOn4","rvpLen1","rvpLen2","rvpLen3","rvpLen4","rvpRows","rvpVA","rvpMode"].forEach(id=>$(id).addEventListener("input",draw));
-  window.addEventListener("resize",draw);
+  $("rvpTf").addEventListener("change",()=>{candles=[];load(true);});
+  ["rvpOn1","rvpOn2","rvpOn3","rvpOn4","rvpLen1","rvpLen2","rvpLen3","rvpLen4","rvpRows","rvpVA","rvpMode"].forEach(id=>$(id).addEventListener("input",inv));
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden)load(true)});
   load(true);
   setInterval(()=>load(false),1000);
-  setInterval(()=>load(true),60000);
 })();
 </script>
 </body>
