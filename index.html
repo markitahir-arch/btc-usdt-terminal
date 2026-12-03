@@ -138,6 +138,8 @@ function base(cv,C,V,tfs){
   view.forEach((c,j)=>{const h=c.v/vm*vh;ctx.fillStyle=c.c>=c.o?"rgba(38,166,154,.35)":"rgba(239,83,80,.35)";
     ctx.fillRect(X(s+j)-cw/2,H-pad.b-h,cw,h);});
   ctx.textAlign="left";
+  /* chart sirf plot area me dikhe; bahar jaye to panel ke peeche chhup jaye */
+  ctx.save();ctx.beginPath();ctx.rect(pad.l,pad.t,xr-pad.l,pb-pad.t);ctx.clip();
   return{ctx,W,H,s,e,view,pad,xr,bw,cw,X,Y,tfs};
 }
 function drawC(G){const{ctx,view,s,X,Y,cw}=G;
@@ -155,7 +157,7 @@ function tag(G,L){const{ctx,Y,xr,pad,H}=G,col=L.c>=L.o?"#26a69a":"#ef5350",y=Y(L
   const P={pivotLen:8,baseBars:4,atrLen:14,impulse:1.1,minZ:0.12,maxZ:1.2,maxBlocks:6,inv:"Close",
            emaF:20,emaM:50,emaS:200,dSmooth:10,srLen:10,tick:0.1};
   const cv=$("obCv");
-  let C=[],lastAlert=0,RS=null,ck="",dirty=true,busy=false,tk=0;
+  let C=[],lastAlert=0,RS=null,ck="",dirty=true,busy=false,tk=0,gen=0;
   const inv=()=>dirty=true,V=mkView(cv,150,()=>C.length,inv);
   LOOP.push(()=>{if(dirty){dirty=false;draw()}});
 
@@ -245,6 +247,7 @@ function tag(G,L){const{ctx,Y,xr,pad,H}=G,col=L.c>=L.o?"#26a69a":"#ef5350",y=Y(L
     R.sigs.forEach(sg=>{if(sg.i<s||sg.i>=e)return;const c=closed[sg.i],x=X(sg.i);
       ctx.fillStyle=sg.buy?"#76ff03":"#ef5350";const y=sg.buy?Y(c.l)+8:Y(c.h)-22;
       ctx.fillRect(x-14,y,28,14);ctx.fillStyle=sg.buy?"#000":"#fff";ctx.font="bold 9px sans-serif";ctx.fillText(sg.buy?"BUY":"SELL",x-11,y+10);ctx.font="10px sans-serif";});
+    ctx.restore();
     const lc=C[C.length-1];
     tag(G,lc);
     $("obPrice").textContent=lc.c.toFixed(1);
@@ -260,17 +263,18 @@ function tag(G,L){const{ctx,Y,xr,pad,H}=G,col=L.c>=L.o?"#26a69a":"#ef5350",y=Y(L
   }
 
   async function load(full){
-    if(busy||(document.hidden&&!full))return;busy=true;const tf=$("obTf").value;
+    if(!full&&(busy||document.hidden||!C.length))return;
+    if(full)gen++;const g=gen;busy=true;const tf=$("obTf").value;
     try{
       const arr=await fetchCandles(tf,full?500:5);
-      if(tf!==$("obTf").value)return;
-      if(full||!C.length)C=arr;else merge(C,arr);
+      if(g!==gen||tf!==$("obTf").value)return;
+      if(full)C=arr;else merge(C,arr);
       $("obErr").textContent="";inv();
-    }catch(e){$("obErr").textContent="Data load error: "+e.message;}
-    finally{busy=false;}
+    }catch(e){if(g===gen)$("obErr").textContent="Data load error: "+e.message;}
+    finally{if(g===gen)busy=false;}
   }
   window.refreshOB=()=>load(true);
-  $("obTf").addEventListener("change",()=>{lastAlert=0;C=[];ck="";load(true);});
+  $("obTf").addEventListener("change",()=>{lastAlert=0;C=[];ck="";V.off=0;load(true);});
   ["obEma","obTrend","obDelta","obSR"].forEach(id=>$(id).addEventListener("change",inv));
   document.addEventListener("visibilitychange",()=>{if(!document.hidden&&ACT===1)load(true)});
   load(true);
@@ -282,7 +286,7 @@ function tag(G,L){const{ctx,Y,xr,pad,H}=G,col=L.c>=L.o?"#26a69a":"#ef5350",y=Y(L
 (function(){
   const POC_COL=["#ffffff","#2962ff","#ff9800","#9c27b0"];
   const UP="rgba(38,198,218,.55)",DN="rgba(240,98,146,.55)",UPVA="rgba(38,198,218,.9)",DNVA="rgba(240,98,146,.9)";
-  let candles=[],dirty=true,busy=false,tk=0;
+  let candles=[],dirty=true,busy=false,tk=0,gen=0;
   const cv=$("rvpCanvas"),inv=()=>dirty=true,V=mkView(cv,300,()=>candles.length,inv);
   LOOP.push(()=>{if(dirty){dirty=false;draw()}});
 
@@ -359,23 +363,25 @@ function tag(G,L){const{ctx,Y,xr,pad,H}=G,col=L.c>=L.o?"#26a69a":"#ef5350",y=Y(L
       ctx.setLineDash([]);
       ctx.fillStyle=POC_COL[i-1];ctx.fillText("POC"+i+" "+pocP.toFixed(1),Math.max(pad.l,xR-92),Y(pocP)-3);
     });
+    ctx.restore();
     const L=candles[candles.length-1];
     tag(G,L);
     $("rvpPrice").textContent=L.c.toFixed(1);
   }
 
   async function load(full){
-    if(busy||(document.hidden&&!full))return;busy=true;const tf=$("rvpTf").value;
+    if(!full&&(busy||document.hidden||!candles.length))return;
+    if(full)gen++;const g=gen;busy=true;const tf=$("rvpTf").value;
     try{
       const arr=await fetchCandles(tf,full?600:5);
-      if(tf!==$("rvpTf").value)return;
-      if(full||!candles.length)candles=arr;else merge(candles,arr);
+      if(g!==gen||tf!==$("rvpTf").value)return;
+      if(full)candles=arr;else merge(candles,arr);
       $("rvpErr").textContent="";inv();
-    }catch(e){$("rvpErr").textContent="Data load error: "+e.message;}
-    finally{busy=false;}
+    }catch(e){if(g===gen)$("rvpErr").textContent="Data load error: "+e.message;}
+    finally{if(g===gen)busy=false;}
   }
   window.refreshRVP=()=>load(true);
-  $("rvpTf").addEventListener("change",()=>{candles=[];load(true);});
+  $("rvpTf").addEventListener("change",()=>{candles=[];V.off=0;load(true);});
   ["rvpOn1","rvpOn2","rvpOn3","rvpOn4","rvpLen1","rvpLen2","rvpLen3","rvpLen4","rvpRows","rvpVA","rvpMode"].forEach(id=>$(id).addEventListener("input",inv));
   document.addEventListener("visibilitychange",()=>{if(!document.hidden&&ACT===2)load(true)});
   load(true);
