@@ -91,9 +91,10 @@ function merge(C,arr){
 const LOOP=[];(function f(){LOOP.forEach(g=>g());requestAnimationFrame(f)})();
 
 function mkView(cv,def,getN,inv){
-  const V={m:def,off:0,yz:1},P=new Map(),sec=cv.closest("section"),ax=cv.nextElementSibling;
+  const V={m:def,off:-Math.round(def*.08),yz:1},P=new Map(),sec=cv.closest("section"),ax=cv.nextElementSibling;
+  V.d0=V.off;
   let ld=0,ay=null;const cl=(v,a,b)=>Math.min(b,Math.max(a,v));
-  V.clamp=n=>{V.m=cl(V.m,15,Math.max(30,n));V.off=cl(V.off,0,Math.max(0,n-15));V.yz=cl(V.yz,.15,15)};
+  V.clamp=n=>{V.m=cl(V.m,15,Math.max(30,n));V.off=cl(V.off,-V.m*.6,Math.max(0,n-15));V.yz=cl(V.yz,.15,15)};
   const dist=()=>{const a=[...P.values()];return Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y)};
   cv.addEventListener("pointerdown",e=>{cv.setPointerCapture(e.pointerId);P.set(e.pointerId,{x:e.clientX,y:e.clientY});if(P.size==2)ld=dist()});
   cv.addEventListener("pointermove",e=>{const p=P.get(e.pointerId);if(!p)return;
@@ -109,7 +110,7 @@ function mkView(cv,def,getN,inv){
   cv.addEventListener("wheel",e=>{e.preventDefault();V.m*=Math.exp(e.deltaY*.0015);V.clamp(getN());inv()},{passive:false});
   ax.addEventListener("wheel",e=>{e.preventDefault();V.yz*=Math.exp(-e.deltaY*.0015);V.clamp(getN());inv()},{passive:false});
   sec.querySelectorAll("[data-z]").forEach(b=>b.onclick=()=>{
-    const z=b.dataset.z;if(z==="in")V.m/=1.25;else if(z==="out")V.m*=1.25;else{V.m=def;V.off=0;V.yz=1}
+    const z=b.dataset.z;if(z==="in")V.m/=1.25;else if(z==="out")V.m*=1.25;else{V.m=def;V.off=V.d0;V.yz=1}
     V.clamp(getN());inv()});
   window.addEventListener("resize",inv);
   return V;
@@ -121,7 +122,7 @@ function base(cv,C,V,tfs){
   if(cv.width!==Math.round(W*d)||cv.height!==Math.round(H*d)){cv.width=Math.round(W*d);cv.height=Math.round(H*d)}
   ctx.setTransform(d,0,0,d,0,0);ctx.clearRect(0,0,W,H);
   V.clamp(C.length);
-  const m=Math.round(V.m),e=C.length-Math.round(V.off),s=Math.max(0,e-m),view=C.slice(s,e);
+  const m=Math.round(V.m),e=C.length-Math.round(V.off),s=Math.max(0,e-m),eD=Math.min(e,C.length),view=C.slice(s,eD);
   const pad={l:6,r:AXW,t:12,b:20},vh=(H-pad.t-pad.b)*.15,pb=H-pad.b-vh-6;
   let hi=-1e18,lo=1e18,vm=1;
   view.forEach(c=>{hi=Math.max(hi,c.h);lo=Math.min(lo,c.l);vm=Math.max(vm,c.v)});
@@ -134,7 +135,7 @@ function base(cv,C,V,tfs){
     ctx.strokeStyle="#1b212c";ctx.beginPath();ctx.moveTo(pad.l,y);ctx.lineTo(xr,y);ctx.stroke();
     ctx.fillStyle="#7d8798";ctx.fillText(p.toFixed(st<1?2:0),xr+4,y+3);}
   const k=Math.max(1,Math.ceil(80/bw));ctx.textAlign="center";ctx.fillStyle="#7d8798";
-  for(let i=s;i<e;i++){if(Math.round(C[i].t/tfs)%k)continue;ctx.fillText(tfs>=86400?fD(C[i].t):fT(C[i].t),X(i),H-6);}
+  for(let i=s;i<eD;i++){if(Math.round(C[i].t/tfs)%k)continue;ctx.fillText(tfs>=86400?fD(C[i].t):fT(C[i].t),X(i),H-6);}
   view.forEach((c,j)=>{const h=c.v/vm*vh;ctx.fillStyle=c.c>=c.o?"rgba(38,166,154,.35)":"rgba(239,83,80,.35)";
     ctx.fillRect(X(s+j)-cw/2,H-pad.b-h,cw,h);});
   ctx.textAlign="left";
@@ -274,7 +275,7 @@ function tag(G,L){const{ctx,Y,xr,pad,H}=G,col=L.c>=L.o?"#26a69a":"#ef5350",y=Y(L
     finally{if(g===gen)busy=false;}
   }
   window.refreshOB=()=>load(true);
-  $("obTf").addEventListener("change",()=>{lastAlert=0;C=[];ck="";V.off=0;load(true);});
+  $("obTf").addEventListener("change",()=>{lastAlert=0;C=[];ck="";V.off=V.d0;load(true);});
   ["obEma","obTrend","obDelta","obSR"].forEach(id=>$(id).addEventListener("change",inv));
   document.addEventListener("visibilitychange",()=>{if(!document.hidden&&ACT===1)load(true)});
   load(true);
@@ -381,7 +382,7 @@ function tag(G,L){const{ctx,Y,xr,pad,H}=G,col=L.c>=L.o?"#26a69a":"#ef5350",y=Y(L
     finally{if(g===gen)busy=false;}
   }
   window.refreshRVP=()=>load(true);
-  $("rvpTf").addEventListener("change",()=>{candles=[];V.off=0;load(true);});
+  $("rvpTf").addEventListener("change",()=>{candles=[];V.off=V.d0;load(true);});
   ["rvpOn1","rvpOn2","rvpOn3","rvpOn4","rvpLen1","rvpLen2","rvpLen3","rvpLen4","rvpRows","rvpVA","rvpMode"].forEach(id=>$(id).addEventListener("input",inv));
   document.addEventListener("visibilitychange",()=>{if(!document.hidden&&ACT===2)load(true)});
   load(true);
