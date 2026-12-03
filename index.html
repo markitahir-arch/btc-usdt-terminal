@@ -12,7 +12,7 @@
   label{white-space:nowrap}
   button{background:#2a2e39;color:#d1d4dc;border:0;border-radius:4px;padding:4px 9px;font-size:12px}
   .cw{position:relative}
-  .ax{position:absolute;right:0;top:0;bottom:20px;width:62px;touch-action:none}
+  .ax{position:absolute;right:0;top:0;bottom:20px;width:52px;touch-action:none}
   .tabs{display:flex;gap:6px;margin:6px 0}
   .tabs button{flex:1;padding:9px;font-size:13px}
   .tabs button.on{background:#2962ff;color:#fff}
@@ -36,6 +36,7 @@
     <label><input type="checkbox" id="obTrend" checked> Trend filter</label>
     <label><input type="checkbox" id="obDelta" checked> Delta filter</label>
     <label><input type="checkbox" id="obSR" checked> Swing S/R</label>
+    <label><input type="checkbox" id="obSess" checked> Sessions</label>
     <span><button data-z="in">＋</button> <button data-z="out">－</button> <button data-z="auto">Auto</button></span>
     <span id="obPrice" style="margin-left:auto;font-weight:bold"></span>
   </div>
@@ -57,6 +58,7 @@
     <label>Rows <input id="rvpRows" type="number" value="70" style="width:50px"></label>
     <label>VA% <input id="rvpVA" type="number" value="70" style="width:45px"></label>
     <select id="rvpMode"><option>Up/Down</option><option>Total</option><option>Delta</option></select>
+    <label><input type="checkbox" id="rvpSess" checked> Sessions</label>
     <span><button data-z="in">＋</button> <button data-z="out">－</button> <button data-z="auto">Auto</button></span>
     <span id="rvpPrice" style="margin-left:auto;font-weight:bold"></span>
   </div>
@@ -69,11 +71,11 @@ const SYMBOL="BTCUSD";
 const API="https://api.india.delta.exchange/v2/history/candles";
 const SEC={"1m":60,"5m":300,"15m":900,"30m":1800,"1h":3600,"4h":14400,"1d":86400};
 const $=id=>document.getElementById(id);
-const AXW=62,tzo={timeZone:"Asia/Kolkata"};
+const AXW=52,tzo={timeZone:"Asia/Kolkata"};
 let ACT=1;                       /* kaun sa tab khula hai */
-const F1=new Intl.DateTimeFormat("en-GB",{...tzo,hour:"2-digit",minute:"2-digit",hour12:false});
+const F1=new Intl.DateTimeFormat("en-IN",{...tzo,hour:"numeric",minute:"2-digit",hour12:true});
 const F2=new Intl.DateTimeFormat("en-GB",{...tzo,day:"2-digit",month:"short"});
-const fT=t=>F1.format(t*1000),fD=t=>F2.format(t*1000);
+const fT=t=>F1.format(t*1000).toUpperCase(),fD=t=>F2.format(t*1000);
 const nice=x=>{const p=10**Math.floor(Math.log10(x)),f=x/p;return(f<1.5?1:f<3?2:f<7?5:10)*p};
 function cd(s){const r=s-Math.floor(Date.now()/1000)%s,h=Math.floor(r/3600),m=Math.floor(r%3600/60),x=r%60,p=v=>String(v).padStart(2,"0");return h?`${p(h)}:${p(m)}:${p(x)}`:`${p(m)}:${p(x)}`}
 
@@ -120,8 +122,34 @@ function mkView(cv,def,getN,inv){
   return V;
 }
 
+/* ===== Session break zones (UTC ghante; IST me Asia 5:30AM-2:30PM, London 12:30PM-9:30PM, New York 5:30PM-2:30AM) ===== */
+const SESS=[
+  {n:"Asia",s:0,e:9,c:"255,193,7"},
+  {n:"London",s:7,e:16,c:"66,165,245"},
+  {n:"New York",s:12,e:21,c:"76,175,80"}
+];
+function drawSess(ctx,C,s,eD,X,bw,top,bot){
+  ctx.font="10px sans-serif";ctx.textAlign="left";
+  SESS.forEach((S,k)=>{
+    let x0=null;
+    for(let i=s;i<=eD;i++){
+      const h=i<eD?new Date(C[i].t*1000).getUTCHours():-1,inS=h>=S.s&&h<S.e;
+      if(inS&&x0===null){
+        x0=X(i)-bw/2;
+        ctx.strokeStyle=`rgba(${S.c},.8)`;ctx.lineWidth=1;ctx.setLineDash([4,4]);
+        ctx.beginPath();ctx.moveTo(x0,top);ctx.lineTo(x0,bot);ctx.stroke();ctx.setLineDash([]);
+        ctx.fillStyle=`rgb(${S.c})`;ctx.fillText(S.n,x0+3,top+10+k*12);
+      }else if(!inS&&x0!==null){
+        const x1=X(i-1)+bw/2;
+        ctx.fillStyle=`rgba(${S.c},.10)`;ctx.fillRect(x0,top,x1-x0,bot-top);
+        x0=null;
+      }
+    }
+  });
+}
+
 /* ===== shared drawing: grid, volume bars, time axis ===== */
-function base(cv,C,V,tfs){
+function base(cv,C,V,tfs,sess){
   const ctx=cv.getContext("2d"),d=Math.min(devicePixelRatio||1,2),W=cv.clientWidth,H=cv.clientHeight;
   if(cv.width!==Math.round(W*d)||cv.height!==Math.round(H*d)){cv.width=Math.round(W*d);cv.height=Math.round(H*d)}
   ctx.setTransform(d,0,0,d,0,0);ctx.clearRect(0,0,W,H);
@@ -147,6 +175,7 @@ function base(cv,C,V,tfs){
   ctx.textAlign="left";
   /* chart sirf plot area me dikhe; bahar jaye to panel ke peeche chhup jaye */
   ctx.save();ctx.beginPath();ctx.rect(pad.l,pad.t,xr-pad.l,pb-pad.t);ctx.clip();
+  if(sess&&tfs<86400)drawSess(ctx,C,s,eD,X,bw,pad.t,pb);
   return{ctx,W,H,s,e,view,pad,xr,bw,cw,X,Y,tfs};
 }
 function drawC(G){const{ctx,view,s,X,Y,cw}=G;
@@ -157,7 +186,7 @@ function drawC(G){const{ctx,view,s,X,Y,cw}=G;
 function tag(G,L){const{ctx,Y,xr,pad,H}=G,col=L.c>=L.o?"#26a69a":"#ef5350",y=Y(L.c);
   ctx.strokeStyle=col;ctx.lineWidth=1;ctx.setLineDash([3,3]);ctx.beginPath();ctx.moveTo(pad.l,y);ctx.lineTo(xr,y);ctx.stroke();ctx.setLineDash([]);
   const yy=Math.min(Math.max(y,pad.t+15),H-pad.b-15);ctx.fillStyle=col;ctx.fillRect(xr,yy-15,AXW,30);
-  ctx.fillStyle="#fff";ctx.font="bold 10px sans-serif";ctx.fillText(L.c.toFixed(1),xr+4,yy-3);ctx.fillText(cd(G.tfs),xr+4,yy+10);ctx.font="10px sans-serif";}
+  ctx.fillStyle="#fff";ctx.font="bold 9px sans-serif";ctx.fillText(L.c.toFixed(1),xr+3,yy-3);ctx.fillText(cd(G.tfs),xr+3,yy+10);ctx.font="10px sans-serif";}
 
 /* ================= ORDER FLOW PRO ================= */
 (function(){
@@ -235,7 +264,7 @@ function tag(G,L){const{ctx,Y,xr,pad,H}=G,col=L.c>=L.o?"#26a69a":"#ef5350",y=Y(L
       a.textContent=sg.buy?"BTC BUY: Bullish OB + Trend + Delta confirmation":"BTC SELL: Bearish OB + Trend + Delta confirmation";
       if(navigator.vibrate)navigator.vibrate(300);}
     if(!cv.clientWidth)return;
-    const G=base(cv,C,V,SEC[$("obTf").value]),{ctx,s,e,X,Y,bw,pad}=G;
+    const G=base(cv,C,V,SEC[$("obTf").value],$("obSess").checked),{ctx,s,e,X,Y,bw,pad}=G;
     R.blocks.forEach(ob=>{
       const x1=Math.max(pad.l,X(Math.max(ob.from,s))-bw/2),x2=G.xr;if(x2<=x1)return;
       const col=ob.bull?"38,198,130":"239,83,80";
@@ -282,7 +311,7 @@ function tag(G,L){const{ctx,Y,xr,pad,H}=G,col=L.c>=L.o?"#26a69a":"#ef5350",y=Y(L
   }
   window.refreshOB=()=>load(true);
   $("obTf").addEventListener("change",()=>{lastAlert=0;C=[];ck="";V.off=V.d0;V.py=0;load(true);});
-  ["obEma","obTrend","obDelta","obSR"].forEach(id=>$(id).addEventListener("change",inv));
+  ["obEma","obTrend","obDelta","obSR","obSess"].forEach(id=>$(id).addEventListener("change",inv));
   document.addEventListener("visibilitychange",()=>{if(!document.hidden&&ACT===1)load(true)});
   load(true);
   /* khula tab: har 1s | chhupa tab: har 5s (alert ke liye) */
@@ -335,7 +364,7 @@ function tag(G,L){const{ctx,Y,xr,pad,H}=G,col=L.c>=L.o?"#26a69a":"#ef5350",y=Y(L
 
   function draw(){
     if(candles.length<2||!cv.clientWidth)return;
-    const G=base(cv,candles,V,SEC[$("rvpTf").value]),{ctx,X,Y,bw,cw,pad}=G;
+    const G=base(cv,candles,V,SEC[$("rvpTf").value],$("rvpSess").checked),{ctx,X,Y,bw,cw,pad}=G;
     drawC(G);
     const lens=[1,2,3,4].filter(i=>$("rvpOn"+i).checked).map(i=>+$("rvpLen"+i).value);
     const mode=$("rvpMode").value,rowsW=+$("rvpRows").value;
@@ -389,7 +418,7 @@ function tag(G,L){const{ctx,Y,xr,pad,H}=G,col=L.c>=L.o?"#26a69a":"#ef5350",y=Y(L
   }
   window.refreshRVP=()=>load(true);
   $("rvpTf").addEventListener("change",()=>{candles=[];V.off=V.d0;V.py=0;load(true);});
-  ["rvpOn1","rvpOn2","rvpOn3","rvpOn4","rvpLen1","rvpLen2","rvpLen3","rvpLen4","rvpRows","rvpVA","rvpMode"].forEach(id=>$(id).addEventListener("input",inv));
+  ["rvpOn1","rvpOn2","rvpOn3","rvpOn4","rvpLen1","rvpLen2","rvpLen3","rvpLen4","rvpRows","rvpVA","rvpMode","rvpSess"].forEach(id=>$(id).addEventListener("input",inv));
   document.addEventListener("visibilitychange",()=>{if(!document.hidden&&ACT===2)load(true)});
   load(true);
   setInterval(()=>{tk++;if(ACT===2||tk%5===0)load(false)},1000);
